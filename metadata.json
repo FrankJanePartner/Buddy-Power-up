@@ -1,0 +1,6 @@
+{
+  "name": "RIVAL 2027",
+  "description": "Two friends. 52 weeks. One mission. A private financial competition and accountability platform for 2027.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
