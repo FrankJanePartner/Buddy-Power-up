@@ -20,10 +20,19 @@ export default defineConfig(() => {
         transform(code, id) {
           if (viteWsDisabled && id.replace(/\\/g, '/').endsWith('vite/dist/client/client.mjs')) {
             return {
-              code: code.replace(
-                'transport.connect(createHMRHandler(handleMessage));',
-                '/* HMR disabled: skipped transport.connect */'
-              ),
+              code: code
+                .replace(
+                  'transport.connect(createHMRHandler(handleMessage));',
+                  '/* HMR disabled: skipped transport.connect */'
+                )
+                .replace(
+                  'else throw new SendBeforeConnectError("send was called before connect");',
+                  'else return;'
+                )
+                .replace(
+                  'else throw new SendBeforeConnectError("invoke was called before connect");',
+                  'else return;'
+                ),
               map: null,
             };
           }
