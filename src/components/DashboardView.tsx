@@ -43,15 +43,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ workspace, onNavig
     return () => clearInterval(id);
   }, []);
 
+  const participants = workspace.participants ?? [];
+  const incomes = workspace.incomes ?? [];
+  const reviews = workspace.reviews ?? [];
+  const acceptedByUserIds = workspace.agreement?.acceptedByUserIds ?? [];
+  const tieBreakerLabel = (workspace.agreement?.tieBreaker ?? 'most_weeks_won').replace(/_/g, ' ');
+
   const { standings, leadDeltaNgnMinor, combinedEligibleNetNgnMinor } = useMemo(
     () =>
       computeStandings({
-        participants: workspace.participants,
-        incomes: workspace.incomes,
-        reviews: workspace.reviews,
+        participants,
+        incomes,
+        reviews,
         agreement: workspace.agreement,
       }),
-    [workspace]
+    [participants, incomes, reviews, workspace.agreement]
   );
 
   const myStanding = standings.find((s) => s.userId === workspace.currentUser.id) ?? standings[0];
@@ -62,39 +68,40 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ workspace, onNavig
   const series = useMemo(
     () =>
       computeCumulativeSeries({
-        participants: workspace.participants,
-        incomes: workspace.incomes,
+        participants,
+        incomes,
       }),
-    [workspace.participants, workspace.incomes]
+    [participants, incomes]
   );
 
   const currentWeekNum = clock.currentWeek ?? 1;
-  const myCurrentWeekReview = workspace.reviews.find(
+  const myCurrentWeekReview = reviews.find(
     (r) => r.userId === workspace.currentUser.id && r.weekNumber === currentWeekNum
   );
   const partnerReviewCount = partnerStanding?.reviewsSubmittedCount ?? 0;
 
   const recentIncomes = useMemo(
     () =>
-      workspace.incomes
+      incomes
         .filter((i) => !i.isDeleted)
         .slice(0, 6),
-    [workspace.incomes]
+    [incomes]
   );
 
-  const inviteUrl = `${window.location.origin}/?invite=${workspace.competition.inviteToken}`;
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const inviteUrl = `${origin}/?invite=${workspace.competition.inviteToken}`;
 
   const handleCopyInvite = () => {
-    navigator.clipboard?.writeText(inviteUrl);
+    if (typeof navigator !== 'undefined') {
+      navigator.clipboard?.writeText(inviteUrl);
+    }
     setCopiedInvite(true);
     setTimeout(() => setCopiedInvite(false), 2000);
   };
 
-  const needsPartner = workspace.participants.length < 2;
-  const needsMySignature = !workspace.agreement.acceptedByUserIds.includes(
-    workspace.currentUser.id
-  );
-  const hasPendingAmendment = Boolean(workspace.agreement.pendingAmendment);
+  const needsPartner = participants.length < 2;
+  const needsMySignature = !acceptedByUserIds.includes(workspace.currentUser.id);
+  const hasPendingAmendment = Boolean(workspace.agreement?.pendingAmendment);
 
   return (
     <div className="space-y-6">
@@ -263,16 +270,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ workspace, onNavig
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
             <span>Leaderboard Spread</span>
             <span className="font-mono">
-              {standings[0]?.userId === workspace.currentUser.id ? 'Leading' : 'Chasing'}
+              {participants.length < 2
+                ? 'Solo'
+                : standings[0]?.userId === workspace.currentUser.id
+                  ? 'Leading'
+                  : 'Chasing'}
             </span>
           </div>
           <div className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
             {formatMoney(leadDeltaNgnMinor, 'NGN')}
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400">
-            {leadDeltaNgnMinor === 0
-              ? `Tied · ${workspace.agreement.tieBreaker.replace(/_/g, ' ')}`
-              : `${standings[0]?.displayName} holds the lead`}
+            {participants.length < 2
+              ? 'Awaiting Rival #2 to join'
+              : leadDeltaNgnMinor === 0
+                ? `Tied · ${tieBreakerLabel}`
+                : `${standings[0]?.displayName ?? 'Leader'} holds the lead`}
           </div>
         </Card>
       </div>
@@ -572,7 +585,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ workspace, onNavig
         ) : (
           <div className="divide-y divide-slate-200 dark:divide-white/10">
             {recentIncomes.map((inc) => {
-              const owner = workspace.participants.find((p) => p.userId === inc.userId);
+              const owner = participants.find((p) => p.userId === inc.userId);
               return (
                 <div
                   key={inc.id}

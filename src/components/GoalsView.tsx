@@ -18,15 +18,18 @@ export const GoalsView: React.FC<{
   const [description, setDescription] = useState('');
   const [error, setError] = useState('');
 
+  const goals = workspace.goals ?? [];
+  const participants = workspace.participants ?? [];
+
   const { standings } = useMemo(
     () =>
       computeStandings({
-        participants: workspace.participants,
-        incomes: workspace.incomes,
-        reviews: workspace.reviews,
+        participants,
+        incomes: workspace.incomes ?? [],
+        reviews: workspace.reviews ?? [],
         agreement: workspace.agreement,
       }),
-    [workspace]
+    [participants, workspace.incomes, workspace.reviews, workspace.agreement]
   );
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -199,7 +202,7 @@ export const GoalsView: React.FC<{
         </Card>
       )}
 
-      {workspace.goals.length === 0 ? (
+      {goals.length === 0 ? (
         <Card className="p-10 text-center space-y-2">
           <Target className="h-8 w-8 mx-auto text-slate-400" />
           <div className="text-sm font-medium text-slate-900 dark:text-white">
@@ -211,14 +214,14 @@ export const GoalsView: React.FC<{
         </Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {workspace.goals.map((goal) => {
+          {goals.map((goal) => {
             const currentMinor = getTargetProgressMinor(goal);
             const pct =
               goal.targetAmountMinor > 0
                 ? Math.min(100, Math.round((currentMinor / goal.targetAmountMinor) * 1000) / 10)
                 : 0;
             const isComplete = currentMinor >= goal.targetAmountMinor || goal.status === 'completed';
-            const owner = workspace.participants.find((p) => p.userId === goal.userId);
+            const owner = participants.find((p) => p.userId === goal.userId);
 
             return (
               <Card key={goal.id} className="p-5 space-y-4">
@@ -255,8 +258,15 @@ export const GoalsView: React.FC<{
                         size="sm"
                         variant="ghost"
                         onClick={async () => {
-                          await api.deleteGoal(goal.id);
-                          onRefresh();
+                          setError('');
+                          try {
+                            await api.deleteGoal(goal.id);
+                            onRefresh();
+                          } catch (err: unknown) {
+                            setError(
+                              err instanceof Error ? err.message : 'Failed to delete target'
+                            );
+                          }
                         }}
                       >
                         <Trash2 className="h-3.5 w-3.5 text-rose-500" />

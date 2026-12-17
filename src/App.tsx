@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { AuthScreen } from './components/AuthScreen.tsx';
 import { DashboardView } from './components/DashboardView.tsx';
+import { AppErrorBoundary } from './components/ErrorBoundary.tsx';
 import { GoalsView } from './components/GoalsView.tsx';
 import { IncomeView } from './components/IncomeView.tsx';
 import { LeaderboardView } from './components/LeaderboardView.tsx';
@@ -24,12 +25,13 @@ import { SettingsView } from './components/SettingsView.tsx';
 import { Avatar, Button } from './components/ui.tsx';
 import { WeeklyReviewsView } from './components/WeeklyReviewsView.tsx';
 import {
+  clearAppCachesAndReload,
   useOnlineStatus,
   usePullToRefresh,
   usePWAInstall,
   usePWAUpdate,
 } from './hooks/usePWAInstall.ts';
-import { api, getAuthToken, setAuthToken } from './lib/api.ts';
+import { ApiError, api, getAuthToken, setAuthToken } from './lib/api.ts';
 import {
   clearUserOfflineData,
   listPendingOfflineIncomes,
@@ -66,6 +68,7 @@ export default function App() {
   const [bootstrapping, setBootstrapping] = useState(true);
   const [loading, setLoading] = useState(false);
   const [fetchError, setFetchError] = useState('');
+  const [sessionNotice, setSessionNotice] = useState('');
   const [darkMode, setDarkMode] = useState(true);
   const [showNotifications, setShowNotifications] = useState(false);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
@@ -94,11 +97,17 @@ export default function App() {
     try {
       const data = await api.getWorkspace(compId);
       setWorkspace(data);
+      setSessionNotice('');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Unable to load workspace';
-      if (msg.toLowerCase().includes('session') || msg.toLowerCase().includes('authentication')) {
+      const isUnauthorized =
+        (err instanceof ApiError && err.status === 401) ||
+        msg.toLowerCase().includes('session expired') ||
+        msg.toLowerCase().includes('authentication required');
+      if (isUnauthorized) {
         setAuthToken(null);
         setWorkspace(null);
+        setSessionNotice('Your session expired. Please sign in again.');
       } else {
         setFetchError(msg);
       }
@@ -258,19 +267,74 @@ export default function App() {
     );
   }
 
-  if (!getAuthToken() || !workspace) {
+  if (!getAuthToken()) {
     return (
       <AuthScreen
         initialInviteToken={inviteFromUrl}
+        sessionNotice={sessionNotice}
         onAuthenticated={() => loadWorkspace()}
       />
     );
   }
 
-  const unreadCount = workspace.notifications.filter((n) => !n.isRead).length;
-  const myParticipant = workspace.participants.find(
-    (p) => p.userId === workspace.currentUser.id
-  );
+  if (!workspace) {
+    if (loading) {
+      return (
+        <div className="min-h-dvh flex flex-col items-center justify-center bg-slate-50 dark:bg-[#0B0D10] gap-3 p-4">
+          <img
+            src="/icon.svg"
+            alt="RIVAL 2027"
+            className="h-12 w-12 rounded-xl border border-slate-200 dark:border-white/10"
+          />
+          <div className="font-display text-sm font-semibold text-slate-700 dark:text-slate-200">
+            Loading RIVAL 2027 arena...
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="min-h-dvh flex items-center justify-center bg-slate-50 dark:bg-[#0B0D10] p-4">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#13161C] p-6 sm:p-8 shadow-xl space-y-5">
+          <div className="space-y-1">
+            <h1 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+              Unable to Load Arena Workspace
+            </h1>
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              Sign-in succeeded, but the workspace request could not be completed.
+            </p>
+          </div>
+          {fetchError && (
+            <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs font-mono text-rose-600 dark:text-rose-300 break-words">
+              {fetchError}
+            </div>
+          )}
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <Button className="flex-1" onClick={() => void loadWorkspace()}>
+              <RefreshCw className="h-4 w-4" />
+              Retry Loading
+            </Button>
+            <Button
+              variant="secondary"
+              className="flex-1"
+              onClick={() => void clearAppCachesAndReload()}
+            >
+              Clear Cache &amp; Reload
+            </Button>
+          </div>
+          <Button variant="ghost" className="w-full" onClick={() => void handleSignOut()}>
+            <LogOut className="h-4 w-4" />
+            Sign Out
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const notifications = workspace.notifications ?? [];
+  const participants = workspace.participants ?? [];
+  const unreadCount = notifications.filter((n) => !n.isRead).length;
+  const myParticipant = participants.find((p) => p.userId === workspace.currentUser.id);
 
   return (
     <div
@@ -411,8 +475,14 @@ export default function App() {
                       <button
                         type="button"
                         onClick={async () => {
-                          await api.markNotificationsRead();
-                          loadWorkspace();
+                          try {
+                            await api.markNotificationsRead();
+                            await loadWorkspace();
+                          } catch (err: unknown) {
+                            setFetchError(
+                              err instanceof Error ? err.message : 'Unable to mark notifications read'
+                            );
+                          }
                         }}
                         className="text-xs text-[#FF6B1A] hover:underline cursor-pointer"
                       >
@@ -420,22 +490,28 @@ export default function App() {
                       </button>
                     </div>
                     <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-white/5">
-                      {workspace.notifications.length === 0 ? (
+                      {notifications.length === 0 ? (
                         <div className="py-4 text-xs text-slate-500 text-center">
                           No notifications yet.
                         </div>
                       ) : (
-                        workspace.notifications.slice(0, 12).map((n) => (
+                        notifications.slice(0, 12).map((n) => (
                           <button
                             key={n.id}
                             type="button"
                             onClick={async () => {
-                              await api.markNotificationsRead(n.id);
-                              if (VALID_TABS.has(n.actionTab)) {
-                                setActiveTab(n.actionTab as NavTab);
+                              try {
+                                await api.markNotificationsRead(n.id);
+                                if (VALID_TABS.has(n.actionTab)) {
+                                  setActiveTab(n.actionTab as NavTab);
+                                }
+                                setShowNotifications(false);
+                                await loadWorkspace();
+                              } catch (err: unknown) {
+                                setFetchError(
+                                  err instanceof Error ? err.message : 'Failed to open notification'
+                                );
                               }
-                              setShowNotifications(false);
-                              loadWorkspace();
                             }}
                             className={`w-full text-left py-2.5 px-1 space-y-0.5 cursor-pointer ${
                               n.isRead ? 'opacity-60' : ''
@@ -541,37 +617,43 @@ export default function App() {
             </div>
           )}
 
-          <div key={activeTab}>
-            {activeTab === 'dashboard' && (
-              <DashboardView
-                workspace={workspace}
-                onNavigate={(tab) => {
-                  if (VALID_TABS.has(tab)) setActiveTab(tab as NavTab);
-                }}
-              />
-            )}
-            {activeTab === 'income' && (
-              <IncomeView
-                workspace={workspace}
-                onRefresh={() => loadWorkspace()}
-                onQueueChanged={refreshPendingSyncCount}
-              />
-            )}
-            {activeTab === 'leaderboard' && <LeaderboardView workspace={workspace} />}
-            {activeTab === 'goals' && (
-              <GoalsView workspace={workspace} onRefresh={() => loadWorkspace()} />
-            )}
-            {activeTab === 'reviews' && (
-              <WeeklyReviewsView workspace={workspace} onRefresh={() => loadWorkspace()} />
-            )}
-            {activeTab === 'settings' && (
-              <SettingsView
-                workspace={workspace}
-                onRefresh={() => loadWorkspace()}
-                onSignedOut={handleSignOut}
-              />
-            )}
-          </div>
+          <AppErrorBoundary
+            resetKey={activeTab}
+            title="Section Display Recovery"
+            onSignOut={handleSignOut}
+          >
+            <div key={activeTab}>
+              {activeTab === 'dashboard' && (
+                <DashboardView
+                  workspace={workspace}
+                  onNavigate={(tab) => {
+                    if (VALID_TABS.has(tab)) setActiveTab(tab as NavTab);
+                  }}
+                />
+              )}
+              {activeTab === 'income' && (
+                <IncomeView
+                  workspace={workspace}
+                  onRefresh={() => loadWorkspace()}
+                  onQueueChanged={refreshPendingSyncCount}
+                />
+              )}
+              {activeTab === 'leaderboard' && <LeaderboardView workspace={workspace} />}
+              {activeTab === 'goals' && (
+                <GoalsView workspace={workspace} onRefresh={() => loadWorkspace()} />
+              )}
+              {activeTab === 'reviews' && (
+                <WeeklyReviewsView workspace={workspace} onRefresh={() => loadWorkspace()} />
+              )}
+              {activeTab === 'settings' && (
+                <SettingsView
+                  workspace={workspace}
+                  onRefresh={() => loadWorkspace()}
+                  onSignedOut={handleSignOut}
+                />
+              )}
+            </div>
+          </AppErrorBoundary>
         </main>
       </div>
 

@@ -84,6 +84,34 @@ export function usePWAInstall() {
   };
 }
 
+export async function clearAppCachesAndReload(): Promise<void> {
+  try {
+    if (typeof window !== 'undefined' && 'caches' in window) {
+      const keys = await window.caches.keys();
+      await Promise.all(keys.map((k) => window.caches.delete(k)));
+    }
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(
+        regs.map(async (reg) => {
+          try {
+            await reg.update();
+          } catch {
+            // ignore update check failure offline
+          }
+          if (reg.waiting) {
+            reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+          }
+        })
+      );
+    }
+  } finally {
+    if (typeof window !== 'undefined') {
+      window.location.reload();
+    }
+  }
+}
+
 export function usePWAUpdate() {
   const [needRefresh, setNeedRefresh] = useState(false);
   const [offlineReady, setOfflineReady] = useState(false);
@@ -106,10 +134,13 @@ export function usePWAUpdate() {
   }, []);
 
   const applyUpdate = useCallback(async () => {
-    if (!updateFnRef.current) return;
     setApplyingUpdate(true);
     try {
-      await updateFnRef.current(true);
+      if (updateFnRef.current) {
+        await updateFnRef.current(true);
+      } else {
+        await clearAppCachesAndReload();
+      }
     } finally {
       setApplyingUpdate(false);
     }

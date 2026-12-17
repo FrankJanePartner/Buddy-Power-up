@@ -8,6 +8,7 @@ import type {
   ParticipantStanding,
   UserPublic,
   WeeklyReview,
+  WorkspacePayload,
 } from './types.ts';
 
 export const DEFAULT_EXCHANGE_RATE_MICROS: Record<CurrencyCode, number> = {
@@ -296,9 +297,12 @@ export function evaluateIncomeEligibility(params: {
     };
   }
 
+  const eligibleCategories = Array.isArray(agreement?.eligibleCategories)
+    ? agreement.eligibleCategories
+    : [];
   if (
-    agreement.eligibleCategories.length > 0 &&
-    !agreement.eligibleCategories.includes(categorySlug)
+    eligibleCategories.length > 0 &&
+    !eligibleCategories.includes(categorySlug)
   ) {
     return {
       isEligible: false,
@@ -334,13 +338,22 @@ export function computeStandings(params: {
   leadDeltaNgnMinor: number;
   combinedEligibleNetNgnMinor: number;
 } {
-  const { participants, incomes, reviews = [], agreement, referenceDate } = params;
+  const {
+    participants: rawParticipants,
+    incomes: rawIncomes,
+    reviews: rawReviews,
+    agreement,
+    referenceDate,
+  } = params;
+  const participants = Array.isArray(rawParticipants) ? rawParticipants : [];
+  const incomes = Array.isArray(rawIncomes) ? rawIncomes : [];
+  const reviews = Array.isArray(rawReviews) ? rawReviews : [];
   const activeDate = referenceDate ?? getLagosDateString();
   const refWeek = getWeekForDate(activeDate) ?? 1;
   const refMonth = activeDate.startsWith('2027-') ? activeDate.slice(0, 7) : '2027-01';
   const refQuarter = activeDate.startsWith('2027-') ? getQuarterForDate(activeDate) : 1;
 
-  const validIncomes = incomes.filter((i) => !i.isDeleted);
+  const validIncomes = incomes.filter((i) => i && !i.isDeleted);
 
   const weeklyTotalsByUser: Record<string, Record<number, number>> = {};
   for (const p of participants) {
@@ -531,7 +544,9 @@ export function computeCumulativeSeries(params: {
   incomes: IncomeRecord[];
   maxWeek?: number;
 }) {
-  const { participants, incomes, maxWeek = 52 } = params;
+  const participants = Array.isArray(params.participants) ? params.participants : [];
+  const incomes = Array.isArray(params.incomes) ? params.incomes : [];
+  const maxWeek = params.maxWeek ?? 52;
   const weeks = get2027Weeks().slice(0, maxWeek);
   const p1 = participants.find((p) => p.slot === 1);
   const p2 = participants.find((p) => p.slot === 2);
@@ -541,7 +556,7 @@ export function computeCumulativeSeries(params: {
 
   return weeks.map((w) => {
     const wIncomes = incomes.filter(
-      (i) => !i.isDeleted && i.isEligible && i.weekNumber === w.weekNumber
+      (i) => i && !i.isDeleted && i.isEligible && i.weekNumber === w.weekNumber
     );
     const p1Week = p1
       ? wIncomes.filter((i) => i.userId === p1.userId).reduce((a, b) => a + b.netNgnMinor, 0)
@@ -657,4 +672,208 @@ export function buildIncomesCsv(incomes: IncomeRecord[], usersById: Record<strin
     ]);
 
   return [headers, ...rows].map((r) => r.map(formatCsvEscape).join(',')).join('\n');
+}
+
+const DEFAULT_PREFS = {
+  sundayReminder: true,
+  sundayReminderHourLagos: 18,
+  deadlineAlerts: true,
+  partnerReviewAlerts: true,
+  milestoneAlerts: true,
+  hideAmountsOnLockScreen: true,
+};
+
+function normalizeTieBreakerValue(value: unknown): CompetitionAgreement['tieBreaker'] {
+  if (value === 'verified_first' || value === 'acknowledged_first') return 'acknowledged_first';
+  if (
+    value === 'most_weeks_won' ||
+    value === 'earliest_to_target' ||
+    value === 'shared_tie'
+  ) {
+    return value;
+  }
+  return 'most_weeks_won';
+}
+
+function normalizeUserPublic(raw: unknown): UserPublic {
+  const u = (raw && typeof raw === 'object' ? raw : {}) as Partial<UserPublic>;
+  return {
+    id: String(u.id ?? ''),
+    email: String(u.email ?? ''),
+    username: String(u.username ?? ''),
+    displayName: String(u.displayName ?? 'Participant'),
+    avatarUrl: String(u.avatarUrl ?? ''),
+    timezone: String(u.timezone ?? 'Africa/Lagos'),
+    preferredCurrency: (u.preferredCurrency ?? 'NGN') as CurrencyCode,
+    bio: String(u.bio ?? ''),
+    notificationPrefs: {
+      ...DEFAULT_PREFS,
+      ...(u.notificationPrefs && typeof u.notificationPrefs === 'object'
+        ? u.notificationPrefs
+        : {}),
+    },
+    createdAt: String(u.createdAt ?? new Date().toISOString()),
+    updatedAt: String(u.updatedAt ?? new Date().toISOString()),
+  };
+}
+
+export function normalizeWorkspacePayload(raw: unknown): WorkspacePayload {
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('Incomplete workspace response received from server.');
+  }
+  const obj = raw as Record<string, unknown>;
+  const rawUser = obj.currentUser as Record<string, unknown> | undefined;
+  const rawCompetition = obj.competition as Record<string, unknown> | undefined;
+
+  if (!rawUser?.id || !rawCompetition?.id) {
+    throw new Error('Workspace payload is missing required account or competition details.');
+  }
+
+  const competitionId = String(rawCompetition.id);
+  const currentUser = normalizeUserPublic(rawUser);
+
+  const rawParticipants = Array.isArray(obj.participants) ? obj.participants : [];
+  const participants = rawParticipants
+    .filter((p): p is Record<string, unknown> => Boolean(p && typeof p === 'object'))
+    .map((p) => ({
+      id: String(p.id ?? ''),
+      competitionId: String(p.competitionId ?? competitionId),
+      userId: String(p.userId ?? ''),
+      slot: (p.slot === 2 ? 2 : 1) as 1 | 2,
+      accentColor: String(p.accentColor ?? (p.slot === 2 ? '#E2E8F0' : '#FF6B1A')),
+      joinedAt: String(p.joinedAt ?? new Date().toISOString()),
+      user: normalizeUserPublic(p.user),
+    }));
+
+  const rawAgreement =
+    obj.agreement && typeof obj.agreement === 'object'
+      ? (obj.agreement as Partial<CompetitionAgreement>)
+      : undefined;
+
+  const rawPending =
+    rawAgreement?.pendingAmendment && typeof rawAgreement.pendingAmendment === 'object'
+      ? rawAgreement.pendingAmendment
+      : null;
+
+  const agreement: CompetitionAgreement = {
+    id: String(rawAgreement?.id ?? `agr_${competitionId}`),
+    competitionId: String(rawAgreement?.competitionId ?? competitionId),
+    activeVersion: Number(rawAgreement?.activeVersion ?? 1) || 1,
+    annualTargetMinor: Number(rawAgreement?.annualTargetMinor ?? 10_000_000 * 100) || 0,
+    monthlyTargetMinor: Number(rawAgreement?.monthlyTargetMinor ?? 850_000 * 100) || 0,
+    weeklyTargetMinor: Number(rawAgreement?.weeklyTargetMinor ?? 200_000 * 100) || 0,
+    eligibleCategories: Array.isArray(rawAgreement?.eligibleCategories)
+      ? rawAgreement.eligibleCategories.map(String)
+      : DEFAULT_CATEGORIES.map((c) => c.slug),
+    countSalary: Boolean(rawAgreement?.countSalary ?? false),
+    countBusinessProfits: Boolean(rawAgreement?.countBusinessProfits ?? true),
+    countInvestmentReturns: Boolean(rawAgreement?.countInvestmentReturns ?? true),
+    countGifts: Boolean(rawAgreement?.countGifts ?? false),
+    weeklyDeadlineSundayHour: Number(rawAgreement?.weeklyDeadlineSundayHour ?? 22) || 22,
+    scoringMetric: 'net_eligible_ngn',
+    tieBreaker: normalizeTieBreakerValue(rawAgreement?.tieBreaker),
+    winnerReward: String(rawAgreement?.winnerReward ?? ''),
+    acceptedByUserIds: Array.isArray(rawAgreement?.acceptedByUserIds)
+      ? rawAgreement.acceptedByUserIds.map(String)
+      : [],
+    status:
+      rawAgreement?.status === 'active' || rawAgreement?.status === 'pending_amendment'
+        ? rawAgreement.status
+        : 'draft',
+    pendingAmendment: rawPending
+      ? {
+          proposedByUserId: String(rawPending.proposedByUserId ?? ''),
+          proposedAt: String(rawPending.proposedAt ?? new Date().toISOString()),
+          summary: String(rawPending.summary ?? 'Proposed rules update'),
+          annualTargetMinor: Number(rawPending.annualTargetMinor ?? 0) || 0,
+          monthlyTargetMinor: Number(rawPending.monthlyTargetMinor ?? 0) || 0,
+          weeklyTargetMinor: Number(rawPending.weeklyTargetMinor ?? 0) || 0,
+          eligibleCategories: Array.isArray(rawPending.eligibleCategories)
+            ? rawPending.eligibleCategories.map(String)
+            : [],
+          countSalary: Boolean(rawPending.countSalary ?? false),
+          countBusinessProfits: Boolean(rawPending.countBusinessProfits ?? true),
+          countInvestmentReturns: Boolean(rawPending.countInvestmentReturns ?? true),
+          countGifts: Boolean(rawPending.countGifts ?? false),
+          weeklyDeadlineSundayHour: Number(rawPending.weeklyDeadlineSundayHour ?? 22) || 22,
+          tieBreaker: normalizeTieBreakerValue(rawPending.tieBreaker),
+          winnerReward: String(rawPending.winnerReward ?? ''),
+          acceptedByUserIds: Array.isArray(rawPending.acceptedByUserIds)
+            ? rawPending.acceptedByUserIds.map(String)
+            : [],
+        }
+      : null,
+    updatedAt: String(rawAgreement?.updatedAt ?? new Date().toISOString()),
+  };
+
+  const agreementVersions = Array.isArray(obj.agreementVersions)
+    ? obj.agreementVersions.map((v: Record<string, unknown>) => ({
+        id: String(v.id ?? ''),
+        competitionId: String(v.competitionId ?? competitionId),
+        version: Number(v.version ?? 1) || 1,
+        summary: String(v.summary ?? ''),
+        snapshot: (v.snapshot && typeof v.snapshot === 'object'
+          ? v.snapshot
+          : {}) as WorkspacePayload['agreementVersions'][number]['snapshot'],
+        acceptedByUserIds: Array.isArray(v.acceptedByUserIds)
+          ? v.acceptedByUserIds.map(String)
+          : [],
+        createdByUserId: String(v.createdByUserId ?? ''),
+        createdAt: String(v.createdAt ?? new Date().toISOString()),
+      }))
+    : [];
+
+  const categories = Array.isArray(obj.categories) ? obj.categories : [];
+  const incomes = Array.isArray(obj.incomes) ? obj.incomes : [];
+  const goals = Array.isArray(obj.goals) ? obj.goals : [];
+  const reviews = Array.isArray(obj.reviews)
+    ? obj.reviews.map((r: Record<string, unknown>) => {
+        const ans = (r.answers && typeof r.answers === 'object' ? r.answers : {}) as Record<
+          string,
+          unknown
+        >;
+        return {
+          ...(r as unknown as WeeklyReview),
+          commitments: Array.isArray(r.commitments) ? r.commitments.map(String) : [],
+          answers: {
+            q1EarnedSummary: String(ans.q1EarnedSummary ?? ''),
+            q2IncomeDrivers: String(ans.q2IncomeDrivers ?? ''),
+            q3WhatWorked: String(ans.q3WhatWorked ?? ''),
+            q4Challenges: String(ans.q4Challenges ?? ''),
+            q5Improvements: String(ans.q5Improvements ?? ''),
+            q6NextWeekTargetMinor: Number(ans.q6NextWeekTargetMinor ?? 0) || 0,
+            q7NextWeekActions: String(ans.q7NextWeekActions ?? ''),
+            q8PartnerSupport: String(ans.q8PartnerSupport ?? ''),
+          },
+        };
+      })
+    : [];
+  const commitments = Array.isArray(obj.commitments) ? obj.commitments : [];
+  const notifications = Array.isArray(obj.notifications) ? obj.notifications : [];
+  const auditLogs = Array.isArray(obj.auditLogs) ? obj.auditLogs : [];
+  const passkeys = Array.isArray(obj.passkeys) ? obj.passkeys : [];
+  const exchangeRates = {
+    ...DEFAULT_EXCHANGE_RATE_MICROS,
+    ...(obj.exchangeRates && typeof obj.exchangeRates === 'object'
+      ? (obj.exchangeRates as Partial<Record<CurrencyCode, number>>)
+      : {}),
+  };
+
+  return {
+    currentUser,
+    competition: rawCompetition as unknown as WorkspacePayload['competition'],
+    participants,
+    agreement,
+    agreementVersions,
+    categories,
+    incomes,
+    goals,
+    reviews,
+    commitments,
+    notifications,
+    auditLogs,
+    exchangeRates,
+    passkeys,
+    pushSubscriptionCount: Number(obj.pushSubscriptionCount ?? 0) || 0,
+  };
 }

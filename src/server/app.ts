@@ -976,7 +976,20 @@ export function createApiApp(store: PersistentStore) {
       (clock.phase === 'active' && comp.status === 'preparation') ||
       (clock.phase === 'ended' && comp.status === 'active');
 
-    if (needsLifecycleUpdate || (user.notificationPrefs.sundayReminder && lagosDay === 0 && clock.currentWeek) || user.notificationPrefs.deadlineAlerts) {
+    const needsMissingAgreement = !store
+      .getState()
+      .agreements.some((a) => a.competitionId === comp.id);
+    const needsMissingCategories = !store
+      .getState()
+      .categories.some((c) => c.competitionId === comp.id);
+
+    if (
+      needsLifecycleUpdate ||
+      needsMissingAgreement ||
+      needsMissingCategories ||
+      (user.notificationPrefs.sundayReminder && lagosDay === 0 && clock.currentWeek) ||
+      user.notificationPrefs.deadlineAlerts
+    ) {
       await store.mutate((draft) => {
         const targetComp = draft.competitions.find((c) => c.id === comp.id);
         if (targetComp) {
@@ -985,6 +998,38 @@ export function createApiApp(store: PersistentStore) {
           } else if (clock.phase === 'ended' && targetComp.status === 'active') {
             targetComp.status = 'archived';
           }
+        }
+
+        let compCats = draft.categories.filter((c) => c.competitionId === comp.id);
+        if (compCats.length === 0) {
+          compCats = PersistentStore.createDefaultCategories(comp.id);
+          draft.categories.push(...compCats);
+        }
+
+        if (!draft.agreements.some((a) => a.competitionId === comp.id)) {
+          const nowIso = new Date().toISOString();
+          const healedAgreement: CompetitionAgreement = {
+            id: crypto.randomUUID(),
+            competitionId: comp.id,
+            activeVersion: 1,
+            annualTargetMinor: 500_000_000,
+            monthlyTargetMinor: 42_000_000,
+            weeklyTargetMinor: 10_000_000,
+            eligibleCategories: compCats.map((c) => c.slug),
+            countSalary: false,
+            countBusinessProfits: true,
+            countInvestmentReturns: true,
+            countGifts: false,
+            weeklyDeadlineSundayHour: 22,
+            scoringMetric: 'net_eligible_ngn',
+            tieBreaker: 'most_weeks_won',
+            winnerReward: 'Loser funds winner celebration dinner at year-end.',
+            acceptedByUserIds: [comp.createdByUserId],
+            status: 'draft',
+            pendingAmendment: null,
+            updatedAt: nowIso,
+          };
+          draft.agreements.push(healedAgreement);
         }
 
         if (user.notificationPrefs.sundayReminder && clock.currentWeek && lagosDay === 0) {
@@ -1045,7 +1090,28 @@ export function createApiApp(store: PersistentStore) {
       .filter((x): x is NonNullable<typeof x> => x !== null)
       .sort((a, b) => a.slot - b.slot);
 
-    const agreement = state.agreements.find((a) => a.competitionId === comp.id)!;
+    const categories = state.categories.filter((c) => c.competitionId === comp.id);
+    const agreement = state.agreements.find((a) => a.competitionId === comp.id) ?? {
+      id: `fallback-${comp.id}`,
+      competitionId: comp.id,
+      activeVersion: 1,
+      annualTargetMinor: 500_000_000,
+      monthlyTargetMinor: 42_000_000,
+      weeklyTargetMinor: 10_000_000,
+      eligibleCategories: categories.map((c) => c.slug),
+      countSalary: false,
+      countBusinessProfits: true,
+      countInvestmentReturns: true,
+      countGifts: false,
+      weeklyDeadlineSundayHour: 22,
+      scoringMetric: 'net_eligible_ngn' as const,
+      tieBreaker: 'most_weeks_won' as const,
+      winnerReward: '',
+      acceptedByUserIds: [],
+      status: 'draft' as const,
+      pendingAmendment: null,
+      updatedAt: new Date().toISOString(),
+    };
     const incomes = sanitizeIncomesForViewer(
       state.incomes.filter((i) => i.competitionId === comp.id && !i.isDeleted),
       user.id
@@ -1059,7 +1125,7 @@ export function createApiApp(store: PersistentStore) {
       agreementVersions: state.agreementVersions
         .filter((v) => v.competitionId === comp.id)
         .sort((a, b) => b.version - a.version),
-      categories: state.categories.filter((c) => c.competitionId === comp.id),
+      categories,
       incomes,
       goals: state.goals.filter((g) => g.competitionId === comp.id),
       reviews: state.reviews.filter((r) => r.competitionId === comp.id),
@@ -1068,7 +1134,7 @@ export function createApiApp(store: PersistentStore) {
         (n) => n.competitionId === comp.id && n.userId === user.id
       ),
       auditLogs: state.auditLogs.filter((l) => l.competitionId === comp.id).slice(0, 100),
-      exchangeRates: state.exchangeRates,
+      exchangeRates: { ...DEFAULT_EXCHANGE_RATE_MICROS, ...(state.exchangeRates ?? {}) },
       passkeys: state.passkeys
         .filter((p) => p.userId === user.id)
         .map((p) => ({

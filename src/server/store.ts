@@ -366,6 +366,42 @@ const SCHEMA_STATEMENTS = [
   )`,
 ];
 
+const LEGACY_MIGRATION_STATEMENTS = [
+  `ALTER TABLE profiles ADD COLUMN IF NOT EXISTS notification_prefs JSONB NOT NULL DEFAULT '{}'::jsonb`,
+  `ALTER TABLE competition_agreements ADD COLUMN IF NOT EXISTS winner_reward TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE competition_agreements ADD COLUMN IF NOT EXISTS pending_amendment JSONB`,
+  `ALTER TABLE income_records ADD COLUMN IF NOT EXISTS is_sensitive_description BOOLEAN NOT NULL DEFAULT FALSE`,
+  `ALTER TABLE income_records ADD COLUMN IF NOT EXISTS acknowledged_by_user_id TEXT`,
+  `ALTER TABLE income_records ADD COLUMN IF NOT EXISTS acknowledged_at TIMESTAMPTZ`,
+  `ALTER TABLE income_records ADD COLUMN IF NOT EXISTS acknowledgment_note TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE income_records ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN NOT NULL DEFAULT FALSE`,
+  `ALTER TABLE weekly_reviews ADD COLUMN IF NOT EXISTS recorded_expense_ngn_minor BIGINT NOT NULL DEFAULT 0`,
+  `ALTER TABLE weekly_reviews ADD COLUMN IF NOT EXISTS commitments JSONB NOT NULL DEFAULT '[]'::jsonb`,
+  `ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS expiration_time BIGINT`,
+];
+
+const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
+  sundayReminder: true,
+  sundayReminderHourLagos: 19,
+  deadlineAlerts: true,
+  partnerReviewAlerts: true,
+  milestoneAlerts: true,
+  hideAmountsOnLockScreen: true,
+};
+
+function normalizeTieBreaker(val: unknown): CompetitionAgreement['tieBreaker'] {
+  if (val === 'verified_first') return 'acknowledged_first';
+  if (
+    val === 'most_weeks_won' ||
+    val === 'earliest_to_target' ||
+    val === 'acknowledged_first' ||
+    val === 'shared_tie'
+  ) {
+    return val;
+  }
+  return 'most_weeks_won';
+}
+
 function toIso(val: unknown): string {
   if (!val) return new Date().toISOString();
   if (val instanceof Date) return val.toISOString();
@@ -462,6 +498,9 @@ export class PersistentStore {
       if (!this.initialized) {
         for (const stmt of SCHEMA_STATEMENTS) {
           await client.query(stmt);
+        }
+        for (const stmt of LEGACY_MIGRATION_STATEMENTS) {
+          await client.query(stmt).catch(() => {});
         }
         for (const [currency, rate] of Object.entries(DEFAULT_EXCHANGE_RATE_MICROS)) {
           await client.query(
@@ -675,14 +714,10 @@ export class PersistentStore {
         timezone: String(r.timezone ?? 'Africa/Lagos'),
         preferredCurrency: (r.preferred_currency ?? 'NGN') as CurrencyCode,
         bio: String(r.bio ?? ''),
-        notificationPrefs: parseJson<NotificationPreferences>(r.notification_prefs, {
-          sundayReminder: true,
-          sundayReminderHourLagos: 19,
-          deadlineAlerts: true,
-          partnerReviewAlerts: true,
-          milestoneAlerts: true,
-          hideAmountsOnLockScreen: true,
-        }),
+        notificationPrefs: {
+          ...DEFAULT_NOTIFICATION_PREFS,
+          ...parseJson<Partial<NotificationPreferences>>(r.notification_prefs, {}),
+        },
         createdAt: toIso(r.created_at),
         updatedAt: toIso(r.updated_at),
       })),
@@ -731,10 +766,10 @@ export class PersistentStore {
         countGifts: Boolean(r.count_gifts),
         weeklyDeadlineSundayHour: Number(r.weekly_deadline_sunday_hour),
         scoringMetric: 'net_eligible_ngn',
-        tieBreaker: r.tie_breaker as CompetitionAgreement['tieBreaker'],
+        tieBreaker: normalizeTieBreaker(r.tie_breaker),
         winnerReward: String(r.winner_reward ?? ''),
         acceptedByUserIds: parseJson<string[]>(r.accepted_by_user_ids, []),
-        status: r.status as CompetitionAgreement['status'],
+        status: (r.status as CompetitionAgreement['status']) || 'draft',
         pendingAmendment: parseJson<CompetitionAgreement['pendingAmendment']>(
           r.pending_amendment,
           null

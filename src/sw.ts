@@ -38,9 +38,11 @@ interface SwScope {
   skipWaiting(): Promise<void>;
   registration: ServiceWorkerRegistration;
   clients: {
+    claim(): Promise<void>;
     matchAll(options?: { type?: 'window'; includeUncontrolled?: boolean }): Promise<SwWindowClient[]>;
     openWindow(url: string): Promise<SwWindowClient | null>;
   };
+  addEventListener(type: 'install' | 'activate', listener: (event: SwExtendableEvent) => void): void;
   addEventListener(type: 'message', listener: (event: SwExtendableMessageEvent) => void): void;
   addEventListener(type: 'push', listener: (event: SwPushEvent) => void): void;
   addEventListener(type: 'notificationclick', listener: (event: SwNotificationEvent) => void): void;
@@ -48,10 +50,18 @@ interface SwScope {
 
 declare const self: SwScope;
 
-// Clean old caches on activation and take control of pages after explicit user-accepted update
+// Clean old caches and take immediate control so broken/outdated shells cannot outlive API deployments
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
 clientsClaim();
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(self.skipWaiting());
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
 
 // Strictly never cache sensitive financial API calls
 registerRoute(
@@ -81,7 +91,7 @@ setCatchHandler(async ({ request }) => {
   return Response.error();
 });
 
-// Controlled update strategy: activate waiting SW only when user clicks Update App
+// Support explicit SKIP_WAITING messages as well as automatic activation
 self.addEventListener('message', (event) => {
   const data = event.data as { type?: string } | undefined;
   if (data?.type === 'SKIP_WAITING') {

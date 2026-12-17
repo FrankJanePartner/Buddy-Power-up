@@ -18,11 +18,13 @@ import { Button, Card, FieldLabel, Input, Select } from './ui.tsx';
 
 interface AuthScreenProps {
   initialInviteToken?: string;
-  onAuthenticated: () => void;
+  sessionNotice?: string;
+  onAuthenticated: () => Promise<void> | void;
 }
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
   initialInviteToken = '',
+  sessionNotice = '',
   onAuthenticated,
 }) => {
   const {
@@ -115,7 +117,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     try {
       const res = await api.login({ identifier, password });
       setAuthToken(res.token);
-      onAuthenticated();
+      await onAuthenticated();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Sign in failed');
     } finally {
@@ -133,7 +135,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       });
       const verified = await api.verifyPasskeyLogin({ challengeId, response: assertion });
       setAuthToken(verified.token);
-      onAuthenticated();
+      await onAuthenticated();
     } catch (err: unknown) {
       setError(
         err instanceof Error ? err.message : 'Passkey authentication cancelled or unavailable.'
@@ -233,9 +235,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
           <Button
             className="w-full"
-            onClick={() => {
+            onClick={async () => {
               setIssuedRecoveryKey(null);
-              if (mode !== 'login') onAuthenticated();
+              if (mode !== 'login') {
+                await onAuthenticated();
+              }
             }}
           >
             {mode === 'login' ? 'Proceed to Sign In' : 'Enter RIVAL 2027 Workspace'}
@@ -421,6 +425,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 Recover Key
               </button>
             </div>
+
+            {!error && sessionNotice && (
+              <div className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-700 dark:text-amber-300">
+                {sessionNotice}
+              </div>
+            )}
 
             {error && (
               <div className="mb-4 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-600 dark:text-rose-400">

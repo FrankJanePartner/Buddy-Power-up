@@ -76,9 +76,14 @@ export const IncomeView: React.FC<IncomeViewProps> = ({
   const [ackFilter, setAckFilter] = useState<'all' | 'acknowledged' | 'unacknowledged'>('all');
   const [search, setSearch] = useState('');
 
+  const categories = workspace.categories ?? [];
+  const incomes = workspace.incomes ?? [];
+  const participants = workspace.participants ?? [];
+  const auditLogs = workspace.auditLogs ?? [];
+
   // Form states
   const [sourceName, setSourceName] = useState('');
-  const [categorySlug, setCategorySlug] = useState(workspace.categories[0]?.slug || 'freelancing');
+  const [categorySlug, setCategorySlug] = useState(categories[0]?.slug || 'freelancing');
   const [customCategoryName, setCustomCategoryName] = useState('');
   const [sourceNature, setSourceNature] = useState<IncomeSourceNature>('eligible_earned');
   const [currency, setCurrency] = useState<CurrencyCode>('NGN');
@@ -114,7 +119,7 @@ export const IncomeView: React.FC<IncomeViewProps> = ({
 
   useEffect(() => {
     void loadPendingQueue();
-  }, [loadPendingQueue, workspace.incomes.length]);
+  }, [loadPendingQueue, incomes.length]);
 
   useEffect(() => {
     let active = true;
@@ -369,7 +374,7 @@ export const IncomeView: React.FC<IncomeViewProps> = ({
   };
 
   const filteredIncomes = useMemo(() => {
-    return workspace.incomes.filter((i) => {
+    return incomes.filter((i) => {
       if (ownerFilter === 'mine' && i.userId !== workspace.currentUser.id) return false;
       if (ownerFilter === 'partner' && i.userId === workspace.currentUser.id) return false;
       if (ackFilter === 'acknowledged' && !i.acknowledgedAt) return false;
@@ -381,7 +386,7 @@ export const IncomeView: React.FC<IncomeViewProps> = ({
       }
       return true;
     });
-  }, [workspace.incomes, workspace.currentUser.id, ownerFilter, ackFilter, search]);
+  }, [incomes, workspace.currentUser.id, ownerFilter, ackFilter, search]);
 
   const previewRate =
     currency === 'NGN'
@@ -829,7 +834,7 @@ export const IncomeView: React.FC<IncomeViewProps> = ({
         ) : (
           <div className="divide-y divide-slate-200 dark:divide-white/10">
             {filteredIncomes.map((inc) => {
-              const owner = workspace.participants.find((p) => p.userId === inc.userId);
+              const owner = participants.find((p) => p.userId === inc.userId);
               const isMine = inc.userId === workspace.currentUser.id;
 
               return (
@@ -930,8 +935,15 @@ export const IncomeView: React.FC<IncomeViewProps> = ({
                           size="sm"
                           variant="ghost"
                           onClick={async () => {
-                            await api.deleteIncome(inc.id);
-                            onRefresh();
+                            setError('');
+                            try {
+                              await api.deleteIncome(inc.id);
+                              onRefresh();
+                            } catch (err: unknown) {
+                              setError(
+                                err instanceof Error ? err.message : 'Failed to delete income'
+                              );
+                            }
                           }}
                         >
                           <Trash2 className="h-3.5 w-3.5 text-rose-500" />
@@ -974,10 +986,10 @@ export const IncomeView: React.FC<IncomeViewProps> = ({
             Immutable Financial Audit Trail
           </h2>
           <div className="divide-y divide-slate-200 dark:divide-white/10 max-h-80 overflow-y-auto text-xs">
-            {workspace.auditLogs.length === 0 ? (
+            {auditLogs.length === 0 ? (
               <div className="py-6 text-center text-slate-500">No audit entries recorded yet.</div>
             ) : (
-              workspace.auditLogs.map((log) => (
+              auditLogs.map((log) => (
                 <div key={log.id} className="py-2.5 flex items-center justify-between gap-2">
                   <div>
                     <span className="font-mono font-semibold text-slate-900 dark:text-white">

@@ -119,7 +119,30 @@ export const SettingsView: React.FC<{
   const [statusMsg, setStatusMsg] = useState('');
   const [error, setError] = useState('');
 
-  const inviteUrl = `${window.location.origin}/?invite=${workspace.competition.inviteToken}`;
+  useEffect(() => {
+    setDisplayName(workspace.currentUser.displayName);
+    setUsername(workspace.currentUser.username);
+    setBio(workspace.currentUser.bio);
+    setAvatarUrl(workspace.currentUser.avatarUrl);
+    setPreferredCurrency(workspace.currentUser.preferredCurrency);
+    setNotifPrefs(workspace.currentUser.notificationPrefs);
+  }, [workspace.currentUser]);
+
+  useEffect(() => {
+    setAnnualMajor(String(Math.round(ag.annualTargetMinor / 100)));
+    setMonthlyMajor(String(Math.round(ag.monthlyTargetMinor / 100)));
+    setWeeklyMajor(String(Math.round(ag.weeklyTargetMinor / 100)));
+    setCountSalary(ag.countSalary);
+    setCountBusiness(ag.countBusinessProfits);
+    setCountInvestments(ag.countInvestmentReturns);
+    setCountGifts(ag.countGifts);
+    setTieBreaker(ag.tieBreaker);
+    setWinnerReward(ag.winnerReward);
+    setSundayHour(ag.weeklyDeadlineSundayHour);
+  }, [ag]);
+
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const inviteUrl = `${origin}/?invite=${workspace.competition.inviteToken}`;
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -185,8 +208,13 @@ export const SettingsView: React.FC<{
   };
 
   const pending = ag.pendingAmendment;
-  const userSignedActive = ag.acceptedByUserIds.includes(workspace.currentUser.id);
-  const userSignedPending = pending?.acceptedByUserIds.includes(workspace.currentUser.id);
+  const acceptedBy = ag.acceptedByUserIds ?? [];
+  const pendingAcceptedBy = pending?.acceptedByUserIds ?? [];
+  const userSignedActive = acceptedBy.includes(workspace.currentUser.id);
+  const userSignedPending = pendingAcceptedBy.includes(workspace.currentUser.id);
+  const participants = workspace.participants ?? [];
+  const agreementVersions = workspace.agreementVersions ?? [];
+  const passkeys = workspace.passkeys ?? [];
 
   return (
     <div className="space-y-6">
@@ -234,8 +262,15 @@ export const SettingsView: React.FC<{
             <Button
               variant="emerald"
               onClick={async () => {
-                await api.acceptAgreement(workspace.competition.id);
-                onRefresh();
+                setError('');
+                setStatusMsg('');
+                try {
+                  await api.acceptAgreement(workspace.competition.id);
+                  setStatusMsg('Charter accepted and signed.');
+                  onRefresh();
+                } catch (err: unknown) {
+                  setError(err instanceof Error ? err.message : 'Failed to accept agreement');
+                }
               }}
             >
               <Check className="h-4 w-4" />
@@ -260,8 +295,15 @@ export const SettingsView: React.FC<{
                   size="sm"
                   variant="emerald"
                   onClick={async () => {
-                    await api.acceptAgreement(workspace.competition.id);
-                    onRefresh();
+                    setError('');
+                    setStatusMsg('');
+                    try {
+                      await api.acceptAgreement(workspace.competition.id);
+                      setStatusMsg('Amendment accepted.');
+                      onRefresh();
+                    } catch (err: unknown) {
+                      setError(err instanceof Error ? err.message : 'Failed to accept amendment');
+                    }
                   }}
                 >
                   Accept Amendment
@@ -271,8 +313,15 @@ export const SettingsView: React.FC<{
                 size="sm"
                 variant="danger"
                 onClick={async () => {
-                  await api.rejectAgreement(workspace.competition.id);
-                  onRefresh();
+                  setError('');
+                  setStatusMsg('');
+                  try {
+                    await api.rejectAgreement(workspace.competition.id);
+                    setStatusMsg('Pending amendment declined.');
+                    onRefresh();
+                  } catch (err: unknown) {
+                    setError(err instanceof Error ? err.message : 'Failed to decline amendment');
+                  }
                 }}
               >
                 Decline Amendment
@@ -402,13 +451,13 @@ export const SettingsView: React.FC<{
             Agreement Version History
           </div>
           <div className="divide-y divide-slate-100 dark:divide-white/5 text-xs">
-            {workspace.agreementVersions.map((v) => (
+            {agreementVersions.map((v) => (
               <div key={v.id} className="py-2 flex items-center justify-between gap-2">
                 <span className="text-slate-700 dark:text-slate-300">
                   <strong className="font-mono">v{v.version}</strong> · {v.summary}
                 </span>
                 <span className="font-mono text-slate-400">
-                  Signed {v.acceptedByUserIds.length}/{workspace.participants.length} ·{' '}
+                  Signed {(v.acceptedByUserIds ?? []).length}/{participants.length} ·{' '}
                   {new Date(v.createdAt).toLocaleDateString()}
                 </span>
               </div>
@@ -710,9 +759,16 @@ export const SettingsView: React.FC<{
                       size="sm"
                       variant="ghost"
                       onClick={async () => {
-                        await api.unsubscribePush({ subscriptionId: dev.id });
-                        await refreshPushState();
-                        onRefresh();
+                        setError('');
+                        try {
+                          await api.unsubscribePush({ subscriptionId: dev.id });
+                          await refreshPushState();
+                          onRefresh();
+                        } catch (err: unknown) {
+                          setError(
+                            err instanceof Error ? err.message : 'Failed to remove push device'
+                          );
+                        }
                       }}
                     >
                       <Trash2 className="h-3.5 w-3.5 text-rose-500" />
@@ -778,13 +834,13 @@ export const SettingsView: React.FC<{
             </Button>
           </div>
 
-          {workspace.passkeys.length === 0 ? (
+          {passkeys.length === 0 ? (
             <p className="text-xs text-slate-500 dark:text-slate-400">
               No passkeys enrolled yet. Add your phone&apos;s passkey to unlock biometric sign-in.
             </p>
           ) : (
             <div className="divide-y divide-slate-200 dark:divide-white/10 text-xs">
-              {workspace.passkeys.map((pk) => (
+              {passkeys.map((pk) => (
                 <div key={pk.id} className="py-2.5 flex items-center justify-between gap-2">
                   <div>
                     <div className="font-medium text-slate-900 dark:text-white">{pk.label}</div>
@@ -799,8 +855,13 @@ export const SettingsView: React.FC<{
                     size="sm"
                     variant="ghost"
                     onClick={async () => {
-                      await api.deletePasskey(pk.id);
-                      onRefresh();
+                      setError('');
+                      try {
+                        await api.deletePasskey(pk.id);
+                        onRefresh();
+                      } catch (err: unknown) {
+                        setError(err instanceof Error ? err.message : 'Failed to remove passkey');
+                      }
                     }}
                   >
                     <Trash2 className="h-3.5 w-3.5 text-rose-500" />
@@ -846,8 +907,15 @@ export const SettingsView: React.FC<{
               size="sm"
               variant="secondary"
               onClick={async () => {
-                await api.rotateInvite(workspace.competition.id);
-                onRefresh();
+                setError('');
+                setStatusMsg('');
+                try {
+                  await api.rotateInvite(workspace.competition.id);
+                  setStatusMsg('Invitation link rotated. Old unused tokens are now invalid.');
+                  onRefresh();
+                } catch (err: unknown) {
+                  setError(err instanceof Error ? err.message : 'Failed to rotate invite token');
+                }
               }}
             >
               <RefreshCw className="h-4 w-4" />
@@ -927,9 +995,14 @@ export const SettingsView: React.FC<{
               size="sm"
               variant="danger"
               onClick={async () => {
-                await clearUserOfflineData(workspace.currentUser.id);
-                await api.deleteAccount();
-                onSignedOut();
+                setError('');
+                try {
+                  await clearUserOfflineData(workspace.currentUser.id);
+                  await api.deleteAccount();
+                  onSignedOut();
+                } catch (err: unknown) {
+                  setError(err instanceof Error ? err.message : 'Failed to delete account');
+                }
               }}
             >
               <Trash2 className="h-3.5 w-3.5" />

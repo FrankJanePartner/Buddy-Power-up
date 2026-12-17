@@ -25,18 +25,24 @@ export const LeaderboardView: React.FC<{ workspace: WorkspacePayload }> = ({ wor
     'annual'
   );
   const [weekHalf, setWeekHalf] = useState<'h1' | 'h2'>('h1');
+  const [exportError, setExportError] = useState('');
   const clock = getCompetitionClock();
   const weeks = get2027Weeks();
+
+  const participants = workspace.participants ?? [];
+  const incomes = workspace.incomes ?? [];
+  const reviews = workspace.reviews ?? [];
+  const tieBreakerLabel = (workspace.agreement?.tieBreaker ?? 'most_weeks_won').replace(/_/g, ' ');
 
   const { standings, weeklyWinners } = useMemo(
     () =>
       computeStandings({
-        participants: workspace.participants,
-        incomes: workspace.incomes,
-        reviews: workspace.reviews,
+        participants,
+        incomes,
+        reviews,
         agreement: workspace.agreement,
       }),
-    [workspace]
+    [participants, incomes, reviews, workspace.agreement]
   );
 
   const timeframeMetrics = useMemo(() => {
@@ -160,8 +166,9 @@ export const LeaderboardView: React.FC<{ workspace: WorkspacePayload }> = ({ wor
       {/* Standings Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {timeframeMetrics.map((m, idx) => {
-          const isLeader = idx === 0 && leadGap > 0;
-          const isTied = timeframeMetrics.length >= 2 && leadGap === 0;
+          const hasTwoParticipants = timeframeMetrics.length >= 2;
+          const isLeader = hasTwoParticipants && idx === 0 && leadGap > 0;
+          const isTied = hasTwoParticipants && leadGap === 0;
           return (
             <Card key={m.userId} className="p-6 space-y-5">
               <div className="flex items-center justify-between gap-4">
@@ -184,11 +191,13 @@ export const LeaderboardView: React.FC<{ workspace: WorkspacePayload }> = ({ wor
                       {isLeader && <Trophy className="h-4 w-4 text-[#FF6B1A]" />}
                     </div>
                     <div className="text-xs text-slate-500 dark:text-slate-400">
-                      {isTied
-                        ? `Tied · Tie-breaker: ${workspace.agreement.tieBreaker.replace(/_/g, ' ')}`
-                        : isLeader
-                          ? `Leading by ${formatMoney(leadGap, 'NGN')}`
-                          : `Trailing by ${formatMoney(leadGap, 'NGN')}`}
+                      {!hasTwoParticipants
+                        ? 'Solo pace · Awaiting Rival #2'
+                        : isTied
+                          ? `Tied · Tie-breaker: ${tieBreakerLabel}`
+                          : isLeader
+                            ? `Leading by ${formatMoney(leadGap, 'NGN')}`
+                            : `Trailing by ${formatMoney(leadGap, 'NGN')}`}
                     </div>
                   </div>
                 </div>
@@ -403,17 +412,27 @@ export const LeaderboardView: React.FC<{ workspace: WorkspacePayload }> = ({ wor
             {seasonLeadGap > 0 && seasonLeader
               ? `${seasonLeader.displayName} (${formatMoney(seasonLeader.eligibleNetNgnMinor, 'NGN')})`
               : standings.length >= 2
-                ? `Deadlocked Tie (${workspace.agreement.tieBreaker.replace(/_/g, ' ')})`
-                : seasonLeader?.displayName ?? 'Awaiting participants'}
+                ? `Deadlocked Tie (${tieBreakerLabel})`
+                : seasonLeader
+                  ? `${seasonLeader.displayName} (${formatMoney(seasonLeader.eligibleNetNgnMinor, 'NGN')})`
+                  : 'Awaiting participants'}
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Reward: {workspace.agreement.winnerReward || 'Set reward in Rules & Settings.'}
           </p>
+          {exportError && <p className="text-xs text-rose-500">{exportError}</p>}
         </div>
 
         <Button
           variant="secondary"
-          onClick={() => void api.downloadExport('csv', workspace.competition.id)}
+          onClick={async () => {
+            setExportError('');
+            try {
+              await api.downloadExport('csv', workspace.competition.id);
+            } catch (err: unknown) {
+              setExportError(err instanceof Error ? err.message : 'Export failed');
+            }
+          }}
         >
           <Download className="h-4 w-4" />
           Export Season CSV

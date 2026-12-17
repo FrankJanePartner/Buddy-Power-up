@@ -27,11 +27,16 @@ export const WeeklyReviewsView: React.FC<{
 
   const weekMeta = weeks.find((w) => w.weekNumber === selectedWeek) ?? weeks[0];
 
+  const incomes = workspace.incomes ?? [];
+  const participants = workspace.participants ?? [];
+  const reviews = workspace.reviews ?? [];
+  const commitmentsList = workspace.commitments ?? [];
+
   const weekSummary = useMemo(() => {
-    const wIncomes = workspace.incomes.filter(
+    const wIncomes = incomes.filter(
       (i) => !i.isDeleted && i.isEligible && i.weekNumber === selectedWeek
     );
-    const byParticipant = workspace.participants.map((p) => {
+    const byParticipant = participants.map((p) => {
       const mine = wIncomes.filter((i) => i.userId === p.userId);
       const netMinor = mine.reduce((acc, i) => acc + i.netNgnMinor, 0);
       const targetHit =
@@ -46,13 +51,13 @@ export const WeeklyReviewsView: React.FC<{
         ? sorted[0].netMinor === 0
           ? 'No earnings recorded'
           : 'Tie'
-        : sorted[0]?.netMinor > 0
+        : (sorted[0]?.netMinor ?? 0) > 0
           ? sorted[0].participant.user.displayName
           : 'Pending';
 
-    const weekReviews = workspace.reviews.filter((r) => r.weekNumber === selectedWeek);
+    const weekReviews = reviews.filter((r) => r.weekNumber === selectedWeek);
     const reviewIds = new Set(weekReviews.map((r) => r.id));
-    const weekCommitments = workspace.commitments.filter((c) => reviewIds.has(c.reviewId));
+    const weekCommitments = commitmentsList.filter((c) => reviewIds.has(c.reviewId));
     const uncompleted = weekCommitments.filter((c) => !c.isCompleted);
 
     return {
@@ -63,7 +68,7 @@ export const WeeklyReviewsView: React.FC<{
       weekCommitments,
       uncompleted,
     };
-  }, [workspace, selectedWeek]);
+  }, [incomes, participants, reviews, commitmentsList, workspace.agreement.weeklyTargetMinor, selectedWeek]);
 
   const draftKey = `review_form:${workspace.competition.id}:${selectedWeek}`;
 
@@ -198,7 +203,11 @@ export const WeeklyReviewsView: React.FC<{
         <div className="flex flex-col sm:flex-row sm:items-center gap-2">
           <Select
             value={selectedWeek}
-            onChange={(e) => setSelectedWeek(Number(e.target.value))}
+            onChange={(e) => {
+              setSelectedWeek(Number(e.target.value));
+              setShowForm(false);
+              setError('');
+            }}
             className="w-full sm:w-56 min-h-[40px] text-base sm:text-xs font-mono"
           >
             {weeks.map((w) => (
@@ -214,6 +223,12 @@ export const WeeklyReviewsView: React.FC<{
           </Button>
         </div>
       </div>
+
+      {error && !showForm && (
+        <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-500">
+          {error}
+        </div>
+      )}
 
       {/* Auto-Generated Weekly Head-to-Head Summary */}
       <Card className="p-6 space-y-4">
@@ -361,8 +376,8 @@ export const WeeklyReviewsView: React.FC<{
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {weekSummary.weekReviews.map((rev) => {
-            const author = workspace.participants.find((p) => p.userId === rev.userId);
-            const revCommits = workspace.commitments.filter((c) => c.reviewId === rev.id);
+            const author = participants.find((p) => p.userId === rev.userId);
+            const revCommits = commitmentsList.filter((c) => c.reviewId === rev.id);
 
             return (
               <Card key={rev.id} className="p-6 space-y-4">
@@ -423,8 +438,15 @@ export const WeeklyReviewsView: React.FC<{
                         type="button"
                         disabled={c.userId !== workspace.currentUser.id}
                         onClick={async () => {
-                          await api.toggleCommitment(c.id);
-                          onRefresh();
+                          setError('');
+                          try {
+                            await api.toggleCommitment(c.id);
+                            onRefresh();
+                          } catch (err: unknown) {
+                            setError(
+                              err instanceof Error ? err.message : 'Failed to update commitment'
+                            );
+                          }
                         }}
                         className={`flex items-center gap-2 text-left cursor-pointer ${
                           c.isCompleted
@@ -449,8 +471,17 @@ export const WeeklyReviewsView: React.FC<{
                           size="sm"
                           variant="secondary"
                           onClick={async () => {
-                            await api.acknowledgeCommitment(c.id);
-                            onRefresh();
+                            setError('');
+                            try {
+                              await api.acknowledgeCommitment(c.id);
+                              onRefresh();
+                            } catch (err: unknown) {
+                              setError(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Failed to acknowledge commitment'
+                              );
+                            }
                           }}
                         >
                           <Check className="h-3.5 w-3.5" />

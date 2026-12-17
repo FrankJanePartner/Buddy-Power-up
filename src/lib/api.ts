@@ -1,3 +1,4 @@
+import { normalizeWorkspacePayload } from '../shared/finance.ts';
 import type {
   PublicArenaStatus,
   PushNotificationStatus,
@@ -16,6 +17,15 @@ export function setAuthToken(token: string | null) {
 
 export function getAuthToken(): string | null {
   return memoryToken;
+}
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
 }
 
 export class OfflineNetworkError extends Error {
@@ -61,7 +71,7 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
       typeof data === 'object' && data && 'error' in data
         ? String((data as { error: unknown }).error)
         : `Request failed (${res.status})`;
-    throw new Error(errMsg);
+    throw new ApiError(errMsg, res.status);
   }
   return data as T;
 }
@@ -88,7 +98,7 @@ async function downloadAuthenticatedFile(path: string, fallbackFileName: string)
     } catch {
       // ignore non-json error
     }
-    throw new Error(msg);
+    throw new ApiError(msg, res.status);
   }
 
   const blob = await res.blob();
@@ -196,12 +206,14 @@ export const api = {
       method: 'POST',
     }),
 
-  getWorkspace: (competitionId?: string) =>
-    apiRequest<WorkspacePayload>(
+  getWorkspace: async (competitionId?: string): Promise<WorkspacePayload> => {
+    const raw = await apiRequest<unknown>(
       competitionId
         ? `/api/workspace?competitionId=${encodeURIComponent(competitionId)}`
         : '/api/workspace'
-    ),
+    );
+    return normalizeWorkspacePayload(raw);
+  },
 
   updateProfile: (body: Record<string, unknown>) =>
     apiRequest<{ user: UserPublic }>('/api/profile', {
