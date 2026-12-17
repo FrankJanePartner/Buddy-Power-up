@@ -1,26 +1,23 @@
 import type {
-  ActivityEvent,
   CompetitionAgreement,
   CompetitionParticipant,
   CompetitionWeek,
   CurrencyCode,
-  DailyQuest,
   IncomeRecord,
   IncomeSourceNature,
-  IncomeStream,
   ParticipantStanding,
   UserPublic,
   WeeklyReview,
 } from './types.ts';
 
 export const DEFAULT_EXCHANGE_RATE_MICROS: Record<CurrencyCode, number> = {
-  NGN: 1_000_000,        // 1.000000
-  USD: 1_620_000_000,    // 1,620.00 NGN
-  GBP: 2_050_000_000,    // 2,050.00 NGN
-  EUR: 1_750_000_000,    // 1,750.00 NGN
-  CAD: 1_160_000_000,    // 1,160.00 NGN
-  GHS: 105_000_000,      // 105.00 NGN
-  KES: 12_500_000,       // 12.50 NGN
+  NGN: 1_000_000,
+  USD: 1_620_000_000,
+  GBP: 2_050_000_000,
+  EUR: 1_750_000_000,
+  CAD: 1_160_000_000,
+  GHS: 105_000_000,
+  KES: 12_500_000,
 };
 
 export const CURRENCY_SYMBOLS: Record<CurrencyCode, string> = {
@@ -40,9 +37,7 @@ export const DEFAULT_CATEGORIES = [
   { name: 'Digital products', slug: 'digital_products' },
   { name: 'Consulting', slug: 'consulting' },
   { name: 'Content creation', slug: 'content_creation' },
-  { name: 'Affiliate marketing', slug: 'affiliate_marketing' },
   { name: 'Investments', slug: 'investments' },
-  { name: 'Trading profits', slug: 'trading_profits' },
   { name: 'Commissions', slug: 'commissions' },
   { name: 'Physical services', slug: 'physical_services' },
   { name: 'Other income', slug: 'other_income' },
@@ -55,10 +50,6 @@ export const EXCLUDED_SOURCE_NATURES: IncomeSourceNature[] = [
   'existing_savings',
 ];
 
-/**
- * Convert a decimal string or major unit amount into exact integer minor units (e.g., kobo/cents).
- * Avoids floating point drift by parsing string digits directly where possible.
- */
 export function majorToMinor(input: string | number): number {
   const str = String(input).trim().replace(/,/g, '');
   if (!/^-?\d+(\.\d+)?$/.test(str)) {
@@ -116,13 +107,6 @@ export function convertToNgnMinor(amountMinor: number, rateMicros: number): numb
   return Math.round((amountMinor * rateMicros) / 1_000_000);
 }
 
-/**
- * Generates explicit, non-overlapping 52 weekly boundaries for 2027 covering all 365 days:
- * - Week 1: 2027-01-01 (Fri) -> 2027-01-10 (Sun, 10 days)
- * - Weeks 2..51: Mon -> Sun (7 days each, 50 weeks = 350 days)
- * - Week 52: 2027-12-27 (Mon) -> 2027-12-31 (Fri, 5 days)
- * Total: 10 + 350 + 5 = 365 days. Every day of 2027 belongs to exactly 1 week.
- */
 let cachedWeeks2027: CompetitionWeek[] | null = null;
 
 function formatUtcDate(date: Date): string {
@@ -142,7 +126,6 @@ export function get2027Weeks(): CompetitionWeek[] {
   if (cachedWeeks2027) return cachedWeeks2027;
   const weeks: CompetitionWeek[] = [];
 
-  // Week 1: 2027-01-01 to 2027-01-10 (10 days)
   weeks.push({
     weekNumber: 1,
     startDate: '2027-01-01',
@@ -164,7 +147,6 @@ export function get2027Weeks(): CompetitionWeek[] {
     cursor = addUtcDays(endDate, 1);
   }
 
-  // Week 52: 2027-12-27 to 2027-12-31 (5 days)
   weeks.push({
     weekNumber: 52,
     startDate: '2027-12-27',
@@ -190,10 +172,8 @@ export function getWeekForDate(dateStr: string): number | null {
 }
 
 export function getLagosDateString(now: Date = new Date()): string {
-  // Africa/Lagos is UTC+1 year-round (no DST)
   const lagosMs = now.getTime() + 3600 * 1000;
-  const lagosDate = new Date(lagosMs);
-  return formatUtcDate(lagosDate);
+  return formatUtcDate(new Date(lagosMs));
 }
 
 export function getCompetitionClock(now: Date = new Date()) {
@@ -225,9 +205,8 @@ export function getCompetitionClock(now: Date = new Date()) {
     return { days, hours, minutes, seconds };
   };
 
-  // Next Sunday in Africa/Lagos
   const lagosNow = new Date(nowMs + 3600 * 1000);
-  const dayOfWeek = lagosNow.getUTCDay(); // 0 = Sun
+  const dayOfWeek = lagosNow.getUTCDay();
   const daysUntilSunday = dayOfWeek === 0 ? 0 : 7 - dayOfWeek;
   const nextSundayDate = addUtcDays(lagosDate, daysUntilSunday);
 
@@ -346,8 +325,7 @@ export function getQuarterForDate(dateStr: string): number {
 export function computeStandings(params: {
   participants: Array<CompetitionParticipant & { user: UserPublic }>;
   incomes: IncomeRecord[];
-  streams: IncomeStream[];
-  quests: DailyQuest[];
+  reviews?: WeeklyReview[];
   agreement: CompetitionAgreement;
   referenceDate?: string;
 }): {
@@ -356,7 +334,7 @@ export function computeStandings(params: {
   leadDeltaNgnMinor: number;
   combinedEligibleNetNgnMinor: number;
 } {
-  const { participants, incomes, streams, quests, agreement, referenceDate } = params;
+  const { participants, incomes, reviews = [], agreement, referenceDate } = params;
   const activeDate = referenceDate ?? getLagosDateString();
   const refWeek = getWeekForDate(activeDate) ?? 1;
   const refMonth = activeDate.startsWith('2027-') ? activeDate.slice(0, 7) : '2027-01';
@@ -364,14 +342,13 @@ export function computeStandings(params: {
 
   const validIncomes = incomes.filter((i) => !i.isDeleted);
 
-  // Compute weekly totals per participant across weeks 1..52
   const weeklyTotalsByUser: Record<string, Record<number, number>> = {};
   for (const p of participants) {
     weeklyTotalsByUser[p.userId] = {};
   }
 
   for (const inc of validIncomes) {
-    if (!inc.isEligible || inc.verificationStatus === 'disputed') continue;
+    if (!inc.isEligible) continue;
     if (inc.weekNumber !== null && weeklyTotalsByUser[inc.userId]) {
       weeklyTotalsByUser[inc.userId][inc.weekNumber] =
         (weeklyTotalsByUser[inc.userId][inc.weekNumber] ?? 0) + inc.netNgnMinor;
@@ -426,9 +403,7 @@ export function computeStandings(params: {
     const eligible = userIncomes.filter((i) => i.isEligible);
 
     let eligibleNetNgnMinor = 0;
-    let verifiedNetNgnMinor = 0;
-    let provisionalNetNgnMinor = 0;
-    let disputedNetNgnMinor = 0;
+    let acknowledgedNetNgnMinor = 0;
     let grossNgnMinor = 0;
     let directExpenseNgnMinor = 0;
     let weeklyNetNgnMinor = 0;
@@ -436,20 +411,12 @@ export function computeStandings(params: {
     let quarterlyNetNgnMinor = 0;
 
     for (const inc of eligible) {
-      if (inc.verificationStatus === 'disputed') {
-        disputedNetNgnMinor += inc.netNgnMinor;
-        continue;
-      }
       eligibleNetNgnMinor += inc.netNgnMinor;
       grossNgnMinor += inc.grossNgnMinor;
       directExpenseNgnMinor += inc.directExpenseNgnMinor;
-
-      if (inc.verificationStatus === 'verified' || inc.verificationStatus === 'resolved') {
-        verifiedNetNgnMinor += inc.netNgnMinor;
-      } else {
-        provisionalNetNgnMinor += inc.netNgnMinor;
+      if (inc.acknowledgedByUserId) {
+        acknowledgedNetNgnMinor += inc.netNgnMinor;
       }
-
       if (inc.weekNumber === refWeek) {
         weeklyNetNgnMinor += inc.netNgnMinor;
       }
@@ -461,7 +428,6 @@ export function computeStandings(params: {
       }
     }
 
-    // Best week
     let bestWeekNumber: number | null = null;
     let bestWeekNetNgnMinor = 0;
     for (const [wkStr, amt] of Object.entries(weeklyTotalsByUser[p.userId] ?? {})) {
@@ -471,14 +437,8 @@ export function computeStandings(params: {
       }
     }
 
-    // Consistency streak (distinct consecutive days with logged income or completed quest ending today or yesterday)
     const activityDates = new Set<string>();
     for (const inc of userIncomes) activityDates.add(inc.dateReceived);
-    for (const q of quests) {
-      if (q.userId === p.userId && q.status === 'completed' && q.completedAt) {
-        activityDates.add(q.completedAt.slice(0, 10));
-      }
-    }
     let streak = 0;
     let cursor = activeDate;
     if (!activityDates.has(cursor)) {
@@ -489,14 +449,7 @@ export function computeStandings(params: {
       cursor = addUtcDays(cursor, -1);
     }
 
-    const activeStreamsCount = streams.filter(
-      (s) => s.userId === p.userId && s.status === 'active'
-    ).length;
-
-    const completedQuestsCount = quests.filter(
-      (q) => q.userId === p.userId && q.status === 'completed'
-    ).length;
-
+    const reviewsSubmittedCount = reviews.filter((r) => r.userId === p.userId).length;
     const annualTargetCompletionPct =
       agreement.annualTargetMinor > 0
         ? Math.min(999, Math.round((eligibleNetNgnMinor / agreement.annualTargetMinor) * 1000) / 10)
@@ -510,9 +463,7 @@ export function computeStandings(params: {
       avatarUrl: p.user.avatarUrl,
       accentColor: p.accentColor,
       eligibleNetNgnMinor,
-      verifiedNetNgnMinor,
-      provisionalNetNgnMinor,
-      disputedNetNgnMinor,
+      acknowledgedNetNgnMinor,
       grossNgnMinor,
       directExpenseNgnMinor,
       weeklyNetNgnMinor,
@@ -524,21 +475,17 @@ export function computeStandings(params: {
       currentConsistencyDays: streak,
       bestWeekNumber,
       bestWeekNetNgnMinor,
-      activeStreamsCount,
-      completedQuestsCount,
-      xp: p.user.xp,
-      level: p.user.level,
+      reviewsSubmittedCount,
       rank: 1,
     };
   });
 
-  // Sort by official financial rules (NOT XP!)
   standings.sort((a, b) => {
     if (b.eligibleNetNgnMinor !== a.eligibleNetNgnMinor) {
       return b.eligibleNetNgnMinor - a.eligibleNetNgnMinor;
     }
-    if (agreement.tieBreaker === 'verified_first' && b.verifiedNetNgnMinor !== a.verifiedNetNgnMinor) {
-      return b.verifiedNetNgnMinor - a.verifiedNetNgnMinor;
+    if (agreement.tieBreaker === 'acknowledged_first' && b.acknowledgedNetNgnMinor !== a.acknowledgedNetNgnMinor) {
+      return b.acknowledgedNetNgnMinor - a.acknowledgedNetNgnMinor;
     }
     if (agreement.tieBreaker === 'most_weeks_won' && b.weeksWon !== a.weeksWon) {
       return b.weeksWon - a.weeksWon;
@@ -556,7 +503,7 @@ export function computeStandings(params: {
     } else if (
       idx > 0 &&
       s.eligibleNetNgnMinor === standings[idx - 1].eligibleNetNgnMinor &&
-      s.verifiedNetNgnMinor === standings[idx - 1].verifiedNetNgnMinor &&
+      s.acknowledgedNetNgnMinor === standings[idx - 1].acknowledgedNetNgnMinor &&
       s.weeksWon === standings[idx - 1].weeksWon
     ) {
       s.rank = standings[idx - 1].rank;
@@ -579,15 +526,6 @@ export function computeStandings(params: {
   };
 }
 
-export function computeLevelFromXp(xp: number): { level: number; nextLevelXp: number; progressPct: number } {
-  const level = Math.floor(Math.sqrt(Math.max(0, xp) / 100)) + 1;
-  const currentFloor = (level - 1) * (level - 1) * 100;
-  const nextFloor = level * level * 100;
-  const span = Math.max(1, nextFloor - currentFloor);
-  const progressPct = Math.min(100, Math.round(((xp - currentFloor) / span) * 100));
-  return { level, nextLevelXp: nextFloor, progressPct };
-}
-
 export function computeCumulativeSeries(params: {
   participants: Array<CompetitionParticipant & { user: UserPublic }>;
   incomes: IncomeRecord[];
@@ -603,11 +541,7 @@ export function computeCumulativeSeries(params: {
 
   return weeks.map((w) => {
     const wIncomes = incomes.filter(
-      (i) =>
-        !i.isDeleted &&
-        i.isEligible &&
-        i.verificationStatus !== 'disputed' &&
-        i.weekNumber === w.weekNumber
+      (i) => !i.isDeleted && i.isEligible && i.weekNumber === w.weekNumber
     );
     const p1Week = p1
       ? wIncomes.filter((i) => i.userId === p1.userId).reduce((a, b) => a + b.netNgnMinor, 0)
@@ -627,25 +561,6 @@ export function computeCumulativeSeries(params: {
       p1Cumulative: Math.round(p1Cum / 100),
       p2Cumulative: Math.round(p2Cum / 100),
       leadGap: Math.round((p1Cum - p2Cum) / 100),
-    };
-  });
-}
-
-export function computeStreamProfitability(streams: IncomeStream[], incomes: IncomeRecord[]) {
-  return streams.map((stream) => {
-    const linked = incomes.filter((i) => !i.isDeleted && i.streamId === stream.id);
-    const grossNgnMinor = linked.reduce((acc, i) => acc + i.grossNgnMinor, 0);
-    const expenseNgnMinor = linked.reduce((acc, i) => acc + i.directExpenseNgnMinor, 0);
-    const netNgnMinor = linked.reduce((acc, i) => acc + i.netNgnMinor, 0);
-    const hours = Math.max(0, stream.hoursInvested);
-    const ngnPerHourMinor = hours > 0 ? Math.round(netNgnMinor / hours) : 0;
-    return {
-      stream,
-      grossNgnMinor,
-      expenseNgnMinor,
-      netNgnMinor,
-      ngnPerHourMinor,
-      entryCount: linked.length,
     };
   });
 }
@@ -681,8 +596,12 @@ export function computeProjections(params: {
 }
 
 export function formatCsvEscape(val: unknown): string {
-  const str = String(val ?? '');
-  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+  let str = String(val ?? '');
+  const isFormula = /^[=+\-@\t\r]/.test(str);
+  if (isFormula) {
+    str = `'${str}`;
+  }
+  if (isFormula || str.includes(',') || str.includes('"') || str.includes('\n')) {
     return `"${str.replace(/"/g, '""')}"`;
   }
   return str;
@@ -707,7 +626,7 @@ export function buildIncomesCsv(incomes: IncomeRecord[], usersById: Record<strin
     'Net NGN',
     'Eligible',
     'Realized',
-    'Verification Status',
+    'Partner Acknowledged',
     'Payment Reference',
     'Created At',
   ];
@@ -732,31 +651,10 @@ export function buildIncomesCsv(incomes: IncomeRecord[], usersById: Record<strin
       minorToMajorString(i.netNgnMinor),
       i.isEligible ? 'Yes' : 'No',
       i.isRealized ? 'Yes' : 'No',
-      i.verificationStatus,
+      i.acknowledgedByUserId ? 'Yes' : 'No',
       i.paymentReference,
       i.createdAt,
     ]);
 
   return [headers, ...rows].map((r) => r.map(formatCsvEscape).join(',')).join('\n');
 }
-
-export function sanitizeActivitySummary(
-  income: IncomeRecord,
-  actorName: string
-): { title: string; summary: string } {
-  const safeAmount = income.isSensitiveDescription
-    ? formatMoney(income.netNgnMinor, 'NGN')
-    : `${formatMoney(income.netNgnMinor, 'NGN')} from ${income.sourceName}`;
-  return {
-    title: `${actorName} logged ${income.categoryName} income`,
-    summary: income.isEligible
-      ? `Net eligible ${safeAmount} (${income.verificationStatus.replace(/_/g, ' ')})`
-      : `Non-eligible entry (${formatMoney(income.netNgnMinor, 'NGN')}) — ${income.eligibilityReason}`,
-  };
-}
-
-export function getParticipantAccentTextClass(slot: 1 | 2): string {
-  return slot === 1 ? 'text-[#FF6B1A]' : 'text-slate-700 dark:text-slate-200';
-}
-
-export type { WeeklyReview, ActivityEvent };

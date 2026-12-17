@@ -1,16 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { motion } from 'motion/react';
 import {
-  Award,
-  BarChart3,
   Bell,
   CalendarCheck,
-  CheckSquare,
   CloudUpload,
-  Compass,
   LayoutDashboard,
   LogOut,
-  Menu,
   Moon,
   RefreshCw,
   Settings,
@@ -20,19 +14,14 @@ import {
   Trophy,
   Wallet,
   WifiOff,
-  X,
 } from 'lucide-react';
-import { AchievementsAndReportView } from './components/AchievementsAndReportView.tsx';
-import { AnalyticsView } from './components/AnalyticsView.tsx';
 import { AuthScreen } from './components/AuthScreen.tsx';
 import { DashboardView } from './components/DashboardView.tsx';
 import { GoalsView } from './components/GoalsView.tsx';
 import { IncomeView } from './components/IncomeView.tsx';
 import { LeaderboardView } from './components/LeaderboardView.tsx';
-import { OpportunitiesView } from './components/OpportunitiesView.tsx';
-import { QuestsView } from './components/QuestsView.tsx';
 import { SettingsView } from './components/SettingsView.tsx';
-import { Avatar, Button, Select } from './components/ui.tsx';
+import { Avatar, Button } from './components/ui.tsx';
 import { WeeklyReviewsView } from './components/WeeklyReviewsView.tsx';
 import {
   useOnlineStatus,
@@ -40,7 +29,7 @@ import {
   usePWAInstall,
   usePWAUpdate,
 } from './hooks/usePWAInstall.ts';
-import { api, connectRealtime, getAuthToken, setAuthToken } from './lib/api.ts';
+import { api, getAuthToken, setAuthToken } from './lib/api.ts';
 import {
   clearUserOfflineData,
   listPendingOfflineIncomes,
@@ -49,33 +38,20 @@ import {
 } from './lib/offlineDrafts.ts';
 import type { WorkspacePayload } from './shared/types.ts';
 
-type NavTab =
-  | 'dashboard'
-  | 'leaderboard'
-  | 'income'
-  | 'goals'
-  | 'quests'
-  | 'opportunities'
-  | 'reviews'
-  | 'analytics'
-  | 'achievements'
-  | 'settings';
+type NavTab = 'dashboard' | 'income' | 'leaderboard' | 'goals' | 'reviews' | 'settings';
 
 const NAV_ITEMS: Array<{
   id: NavTab;
   label: string;
+  mobileLabel: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'leaderboard', label: 'Leaderboard', icon: Trophy },
-  { id: 'income', label: 'Income', icon: Wallet },
-  { id: 'goals', label: 'Goals', icon: Target },
-  { id: 'quests', label: 'Quests', icon: CheckSquare },
-  { id: 'opportunities', label: 'Opportunities', icon: Compass },
-  { id: 'reviews', label: 'Weekly Reviews', icon: CalendarCheck },
-  { id: 'analytics', label: 'Analytics', icon: BarChart3 },
-  { id: 'achievements', label: 'Achievements', icon: Award },
-  { id: 'settings', label: 'Settings', icon: Settings },
+  { id: 'dashboard', label: 'Dashboard', mobileLabel: 'Home', icon: LayoutDashboard },
+  { id: 'income', label: 'Income Log', mobileLabel: 'Income', icon: Wallet },
+  { id: 'leaderboard', label: 'Leaderboard', mobileLabel: 'Ranks', icon: Trophy },
+  { id: 'goals', label: 'Targets', mobileLabel: 'Targets', icon: Target },
+  { id: 'reviews', label: 'Sunday Reviews', mobileLabel: 'Sunday', icon: CalendarCheck },
+  { id: 'settings', label: 'Rules & Settings', mobileLabel: 'Rules', icon: Settings },
 ];
 
 const VALID_TABS = new Set<string>(NAV_ITEMS.map((i) => i.id));
@@ -87,14 +63,11 @@ export default function App() {
     initialUrlTab && VALID_TABS.has(initialUrlTab) ? (initialUrlTab as NavTab) : 'dashboard'
   );
   const [workspace, setWorkspace] = useState<WorkspacePayload | null>(null);
-  const [selectedCompId, setSelectedCompId] = useState<string | undefined>(undefined);
   const [bootstrapping, setBootstrapping] = useState(true);
   const [loading, setLoading] = useState(false);
   const [fetchError, setFetchError] = useState('');
-  const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
   const [darkMode, setDarkMode] = useState(true);
   const [showNotifications, setShowNotifications] = useState(false);
-  const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const [syncingOutbox, setSyncingOutbox] = useState(false);
 
@@ -113,30 +86,26 @@ export default function App() {
     else root.classList.remove('dark');
   }, [darkMode]);
 
-  const loadWorkspace = useCallback(
-    async (compId?: string) => {
-      const token = getAuthToken();
-      if (!token) return;
-      setLoading(true);
-      setFetchError('');
-      try {
-        const data = await api.getWorkspace(compId ?? selectedCompId);
-        setWorkspace(data);
-        setSelectedCompId(data.competition.id);
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : 'Unable to load workspace';
-        if (msg.toLowerCase().includes('session') || msg.toLowerCase().includes('authentication')) {
-          setAuthToken(null);
-          setWorkspace(null);
-        } else {
-          setFetchError(msg);
-        }
-      } finally {
-        setLoading(false);
+  const loadWorkspace = useCallback(async (compId?: string) => {
+    const token = getAuthToken();
+    if (!token) return;
+    setLoading(true);
+    setFetchError('');
+    try {
+      const data = await api.getWorkspace(compId);
+      setWorkspace(data);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to load workspace';
+      if (msg.toLowerCase().includes('session') || msg.toLowerCase().includes('authentication')) {
+        setAuthToken(null);
+        setWorkspace(null);
+      } else {
+        setFetchError(msg);
       }
-    },
-    [selectedCompId]
-  );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   // Restore standalone PWA session from HttpOnly cookie on cold launch
   useEffect(() => {
@@ -159,8 +128,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [loadWorkspace]);
 
   // Listen for Service Worker deep-link navigation messages on notification tap
   useEffect(() => {
@@ -185,7 +153,7 @@ export default function App() {
       workspace.competition.id
     );
     setPendingSyncCount(items.length);
-  }, [workspace?.currentUser.id, workspace?.competition.id]);
+  }, [workspace]);
 
   const flushOfflineOutbox = useCallback(async () => {
     if (!workspace || !isOnline || syncingOutbox) return;
@@ -233,17 +201,26 @@ export default function App() {
     }
   }, [isOnline, workspace?.competition.id, flushOfflineOutbox]);
 
-  // Realtime WebSocket sync
+  // Serverless-friendly polling + foreground focus sync (replaces WebSockets)
   useEffect(() => {
     const token = getAuthToken();
     if (!token || !workspace) return;
-    const disconnect = connectRealtime(token, {
-      onRefresh: () => {
-        loadWorkspace(workspace.competition.id);
-      },
-      onPresence: (ids) => setOnlineUserIds(ids),
-    });
-    return disconnect;
+    const compId = workspace.competition.id;
+
+    const refreshIfVisible = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible' && navigator.onLine) {
+        void loadWorkspace(compId);
+      }
+    };
+
+    const interval = setInterval(refreshIfVisible, 30_000);
+    window.addEventListener('focus', refreshIfVisible);
+    document.addEventListener('visibilitychange', refreshIfVisible);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', refreshIfVisible);
+      document.removeEventListener('visibilitychange', refreshIfVisible);
+    };
   }, [workspace?.competition.id, loadWorkspace]);
 
   const handleSignOut = async () => {
@@ -258,7 +235,6 @@ export default function App() {
     }
     setAuthToken(null);
     setWorkspace(null);
-    setSelectedCompId(undefined);
     setPendingSyncCount(0);
   };
 
@@ -314,25 +290,6 @@ export default function App() {
           </span>
         </div>
 
-        {workspace.allCompetitions.length > 1 && (
-          <div className="px-4 pt-4">
-            <Select
-              value={workspace.competition.id}
-              onChange={(e) => {
-                setSelectedCompId(e.target.value);
-                loadWorkspace(e.target.value);
-              }}
-              className="min-h-[38px] text-xs"
-            >
-              {workspace.allCompetitions.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} ({c.year})
-                </option>
-              ))}
-            </Select>
-          </div>
-        )}
-
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
@@ -383,6 +340,7 @@ export default function App() {
               type="button"
               onClick={handleSignOut}
               title="Sign out"
+              aria-label="Sign out"
               className="min-h-[38px] min-w-[38px] rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-500 hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer"
             >
               <LogOut className="h-4 w-4" />
@@ -400,7 +358,7 @@ export default function App() {
               <span className="lg:hidden font-display text-base font-bold text-slate-900 dark:text-white whitespace-nowrap">
                 RIVAL 2027
               </span>
-              <span className="hidden lg:inline text-xs font-medium text-slate-500 dark:text-slate-400 capitalize">
+              <span className="hidden lg:inline text-xs font-medium text-slate-500 dark:text-slate-400">
                 {NAV_ITEMS.find((n) => n.id === activeTab)?.label}
               </span>
             </div>
@@ -415,7 +373,9 @@ export default function App() {
                 aria-label="Refresh arena data"
                 className="min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer"
               >
-                <RefreshCw className={`h-4 w-4 ${loading || refreshing ? 'animate-spin text-[#FF6B1A]' : ''}`} />
+                <RefreshCw
+                  className={`h-4 w-4 ${loading || refreshing ? 'animate-spin text-[#FF6B1A]' : ''}`}
+                />
               </button>
 
               <button
@@ -471,7 +431,9 @@ export default function App() {
                             type="button"
                             onClick={async () => {
                               await api.markNotificationsRead(n.id);
-                              setActiveTab((n.actionTab as NavTab) || 'dashboard');
+                              if (VALID_TABS.has(n.actionTab)) {
+                                setActiveTab(n.actionTab as NavTab);
+                              }
                               setShowNotifications(false);
                               loadWorkspace();
                             }}
@@ -495,11 +457,11 @@ export default function App() {
 
               <button
                 type="button"
-                onClick={() => setShowMobileMenu(true)}
-                aria-label="Open menu"
-                className="lg:hidden min-h-[44px] min-w-[44px] rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer"
+                onClick={handleSignOut}
+                aria-label="Sign out"
+                className="lg:hidden min-h-[44px] min-w-[44px] rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-rose-500 hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer"
               >
-                <Menu className="h-5 w-5" />
+                <LogOut className="h-4 w-4" />
               </button>
             </div>
           </div>
@@ -512,17 +474,21 @@ export default function App() {
             style={{ height: `${Math.max(refreshing ? 36 : 0, Math.round(pullDistance * 0.6))}px` }}
           >
             <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${refreshing ? 'animate-spin' : ''}`} />
-            {refreshing ? 'Refreshing standings...' : pullDistance >= 68 ? 'Release to refresh' : 'Pull to refresh'}
+            {refreshing
+              ? 'Refreshing standings...'
+              : pullDistance >= 68
+                ? 'Release to refresh'
+                : 'Pull to refresh'}
           </div>
         )}
 
         {/* Main Viewport */}
         <main className="flex-1 px-4 sm:px-6 lg:px-8 py-5 pb-28 lg:pb-10 max-w-7xl w-full mx-auto">
-          {/* Controlled Service Worker Update Prompt */}
           {needRefresh && (
             <div className="mb-4 rounded-xl border border-[#FF6B1A]/40 bg-[#FF6B1A]/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="text-xs text-slate-900 dark:text-white">
-                <strong>Update Available:</strong> A newer build of RIVAL 2027 is ready. Any unsaved drafts are preserved automatically.
+                <strong>Update Available:</strong> A newer build of RIVAL 2027 is ready. Unsaved
+                drafts stay preserved.
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <Button size="sm" variant="ghost" onClick={dismissUpdate}>
@@ -540,7 +506,8 @@ export default function App() {
             <div className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-700 dark:text-amber-300 flex items-center gap-2.5">
               <WifiOff className="h-4 w-4 shrink-0" />
               <span>
-                Offline mode: you can queue income drafts safely on this device and sync automatically when reconnected.
+                Offline mode: you can queue income drafts safely on this device and sync
+                automatically when reconnected.
               </span>
             </div>
           )}
@@ -550,10 +517,16 @@ export default function App() {
               <div className="flex items-center gap-2">
                 <CloudUpload className="h-4 w-4 shrink-0" />
                 <span>
-                  {pendingSyncCount} offline income entr{pendingSyncCount === 1 ? 'y' : 'ies'} queued for sync.
+                  {pendingSyncCount} offline income entr
+                  {pendingSyncCount === 1 ? 'y' : 'ies'} queued for sync.
                 </span>
               </div>
-              <Button size="sm" variant="emerald" onClick={flushOfflineOutbox} disabled={syncingOutbox}>
+              <Button
+                size="sm"
+                variant="emerald"
+                onClick={flushOfflineOutbox}
+                disabled={syncingOutbox}
+              >
                 {syncingOutbox ? 'Syncing...' : 'Sync Now'}
               </Button>
             </div>
@@ -568,21 +541,15 @@ export default function App() {
             </div>
           )}
 
-          <motion.div
-            key={activeTab}
-            initial={{ opacity: 0.9, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.16, ease: 'easeOut' }}
-          >
+          <div key={activeTab}>
             {activeTab === 'dashboard' && (
               <DashboardView
                 workspace={workspace}
-                onlineUserIds={onlineUserIds}
-                onNavigate={(tab) => setActiveTab(tab as NavTab)}
-                onRefresh={() => loadWorkspace()}
+                onNavigate={(tab) => {
+                  if (VALID_TABS.has(tab)) setActiveTab(tab as NavTab);
+                }}
               />
             )}
-            {activeTab === 'leaderboard' && <LeaderboardView workspace={workspace} />}
             {activeTab === 'income' && (
               <IncomeView
                 workspace={workspace}
@@ -590,29 +557,12 @@ export default function App() {
                 onQueueChanged={refreshPendingSyncCount}
               />
             )}
+            {activeTab === 'leaderboard' && <LeaderboardView workspace={workspace} />}
             {activeTab === 'goals' && (
               <GoalsView workspace={workspace} onRefresh={() => loadWorkspace()} />
             )}
-            {activeTab === 'quests' && (
-              <QuestsView workspace={workspace} onRefresh={() => loadWorkspace()} />
-            )}
-            {activeTab === 'opportunities' && (
-              <OpportunitiesView workspace={workspace} onRefresh={() => loadWorkspace()} />
-            )}
             {activeTab === 'reviews' && (
               <WeeklyReviewsView workspace={workspace} onRefresh={() => loadWorkspace()} />
-            )}
-            {activeTab === 'analytics' && <AnalyticsView workspace={workspace} />}
-            {activeTab === 'achievements' && (
-              <AchievementsAndReportView
-                workspace={workspace}
-                onRefresh={() => loadWorkspace()}
-                onSwitchCompetition={(cid) => {
-                  setSelectedCompId(cid);
-                  loadWorkspace(cid);
-                  setActiveTab('dashboard');
-                }}
-              />
             )}
             {activeTab === 'settings' && (
               <SettingsView
@@ -621,20 +571,14 @@ export default function App() {
                 onSignedOut={handleSignOut}
               />
             )}
-          </motion.div>
+          </div>
         </main>
       </div>
 
-      {/* Mobile Bottom Tab Bar with Home Indicator Safe-Area Padding */}
+      {/* Mobile Bottom Tab Bar (6 streamlined sections, Home Indicator Safe-Area Padding) */}
       <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 pb-safe border-t border-slate-200 dark:border-white/10 bg-white/95 dark:bg-[#101318]/95 backdrop-blur-md">
-        <div className="h-14 grid grid-cols-5 items-center">
-          {[
-            { id: 'dashboard' as NavTab, label: 'Home', icon: LayoutDashboard },
-            { id: 'leaderboard' as NavTab, label: 'Ranks', icon: Trophy },
-            { id: 'income' as NavTab, label: 'Income', icon: Wallet },
-            { id: 'quests' as NavTab, label: 'Quests', icon: CheckSquare },
-            { id: 'reviews' as NavTab, label: 'Sunday', icon: CalendarCheck },
-          ].map((item) => {
+        <div className="h-14 grid grid-cols-6 items-center">
+          {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (
@@ -647,87 +591,14 @@ export default function App() {
                 }`}
               >
                 <Icon className="h-4 w-4" />
-                <span className="text-[10px] font-medium">{item.label}</span>
+                <span className="text-[10px] font-medium truncate max-w-full px-0.5">
+                  {item.mobileLabel}
+                </span>
               </button>
             );
           })}
         </div>
       </nav>
-
-      {/* Mobile Full Navigation Drawer */}
-      {showMobileMenu && (
-        <div className="lg:hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex justify-end">
-          <div className="w-72 max-w-[85vw] bg-white dark:bg-[#101318] h-full p-5 pt-safe pb-safe flex flex-col justify-between border-l border-slate-200 dark:border-white/10 overflow-y-auto">
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="font-display font-bold text-slate-900 dark:text-white">
-                  Navigation
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowMobileMenu(false)}
-                  aria-label="Close navigation menu"
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-500 cursor-pointer"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-              {workspace.allCompetitions.length > 1 && (
-                <Select
-                  value={workspace.competition.id}
-                  onChange={(e) => {
-                    setSelectedCompId(e.target.value);
-                    loadWorkspace(e.target.value);
-                  }}
-                >
-                  {workspace.allCompetitions.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} ({c.year})
-                    </option>
-                  ))}
-                </Select>
-              )}
-              <div className="space-y-1">
-                {NAV_ITEMS.map((item) => {
-                  const Icon = item.icon;
-                  const active = activeTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveTab(item.id);
-                        setShowMobileMenu(false);
-                      }}
-                      className={`w-full min-h-[44px] px-3 rounded-lg text-sm font-medium flex items-center gap-3 cursor-pointer ${
-                        active
-                          ? 'bg-[#FF6B1A]/12 text-[#FF6B1A]'
-                          : 'text-slate-700 dark:text-slate-200'
-                      }`}
-                    >
-                      <Icon className="h-4 w-4" />
-                      {item.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="space-y-2 pt-4 border-t border-slate-200 dark:border-white/10">
-              {!isInstalled && isInstallable && (
-                <Button variant="secondary" className="w-full" onClick={install}>
-                  <Smartphone className="h-4 w-4" />
-                  Install App
-                </Button>
-              )}
-              <Button variant="secondary" className="w-full" onClick={handleSignOut}>
-                <LogOut className="h-4 w-4" />
-                Sign Out
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

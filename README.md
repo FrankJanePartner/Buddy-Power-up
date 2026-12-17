@@ -2,49 +2,54 @@
 
 **Tagline:** Two friends. 52 weeks. One mission.
 
-RIVAL 2027 is a private, invitation-only financial competition and accountability PWA built for two friends competing to grow realized net income, build monetizable skills, and hold each other accountable across all 52 weeks of 2027 (`Africa/Lagos`, `NGN` base currency with multi-currency FX locking).
+RIVAL 2027 is a private, invitation-only financial competition and accountability Progressive Web App built strictly for two friends competing to generate additional income, build financial discipline, and hold each other accountable every Sunday across all 52 weeks of 2027 (`Africa/Lagos`, `NGN` base currency with historical multi-currency FX locking).
 
 ---
 
-## Key Features Implemented
+## Core Features
 
-- **Private Invite-Only Auth & Biometric Passkeys:** `scrypt`-hashed credentials, `HttpOnly` cookie + HMAC-signed Bearer session persistence across standalone iOS/Android launches, CSRF origin/header protection, WebAuthn Passkeys (Face ID / Touch ID / Android Fingerprint), and automatic lock of open registration after Competition #1 is created.
-- **Cross-Platform Progressive Web App (PWA):** Workbox `injectManifest` Service Worker (`src/sw.ts`) with prompt-based app updates, branded offline fallback (`/offline.html`), Android Chrome native install + manual instructions, iPhone Safari 4-step Home Screen guide, safe-area inset handling, and pull-to-refresh.
-- **Offline Form Drafts & Outbox Queue:** User-scoped IndexedDB (`rival2027_offline_v1`) preserves unsaved Income & Sunday Review drafts and queues new income logs when offline (`Pending Offline Sync`) using server `idempotencyKey` deduplication. Sensitive ledger history and tokens are never persisted in client caches or `localStorage`.
-- **Cross-Platform Web Push Alerts:** VAPID Web Push subscriptions (`POST /api/push/subscribe`), test push (`POST /api/push/test`), expired `404`/`410` endpoint pruning, automated reminders (`/api/cron/reminders`), and **"Hide financial amounts on lock screen"** redaction enabled by default.
-- **Digital Competition Agreement:** Dual-consent rules governing annual/monthly/weekly targets, eligible categories, salary/business/investment/gift toggles, verification thresholds, Sunday deadlines, tie-breakers, and full amendment version history.
-- **Integer Minor-Unit Financial Engine:** All monetary values stored in integer minor units (`kobo` / `cents`) with historical exchange rate locking (`NGN`, `USD`, `GBP`, `EUR`, `CAD`, `GHS`, `KES`).
-- **Explicit 52-Week 2027 Calendar:** Week 1 (`Jan 1 – Jan 10, 2027`), Weeks 2–51 (`Mon – Sun`), Week 52 (`Dec 27 – Dec 31, 2027`) — covering all 365 days with zero gaps or double counting.
-- **Live Leaderboard, Income Ledger, Goals, Quests, Opportunity Board & Sunday Reviews:** Peer verification workflow, redacted evidence attachments (`/api/evidence/:id`), immutable audit trail, hourly stream ROI, 10-question Sunday reflections, CSV/JSON exports, and 2028 season launcher.
+1. **Private Invite-Only Access & Passkeys:** `scrypt`-hashed credentials, `HttpOnly` cookie sessions (`SameSite=None; Secure; Partitioned` over HTTPS) + HMAC-signed Bearer tokens, CSRF origin/header enforcement, WebAuthn Passkeys (Face ID / Touch ID / Android Fingerprint), and hard registration lock after Competition #1 (`403` without an active invite token).
+2. **PostgreSQL & Local Dev Persistence (`src/server/store.ts`):**
+   - **Production / Vercel (`DATABASE_URL` set):** Full PostgreSQL storage (`pg.Pool`) with automated schema bootstrap (`db/schema.sql`), transactional `BEGIN/COMMIT/ROLLBACK` writes, and per-request `sync()` across serverless containers. Fails fast in production if `DATABASE_URL` or `SESSION_SECRET` is missing.
+   - **Local Development (`server.ts`):** Falls back to atomic local JSON (`data/rival2027.db.json`) when running locally without `DATABASE_URL`.
+3. **Streamlined 6-Tab Workspace (`src/App.tsx`):**
+   - **Dashboard:** 2027 countdown clock, 4 core KPIs, head-to-head comparison, 52-week cumulative race chart, Sunday review reminder, and recent entries.
+   - **Income:** Realized multi-currency income recording (`NGN`, `USD`, `GBP`, `EUR`, `CAD`, `GHS`, `KES`), FX conversion, custom categories, offline IndexedDB drafts/outbox sync with `idempotencyKey` deduplication, partner acknowledgment + notes, and audit trail.
+   - **Leaderboard:** Net eligible NGN rankings, acknowledged vs. pending breakdown, `Weeks 1–26` / `Weeks 27–52` chart view, 52-Week Victory Matrix, Season Champion panel, and authenticated CSV export.
+   - **Goals:** Auto-calculated weekly, monthly, quarterly, and annual income targets measured directly from eligible recorded income.
+   - **Reviews:** Focused 8-question Sunday accountability check-in paired with automated weekly totals and commitment tracking + partner acknowledgment.
+   - **Settings:** Dual-signed Competition Charter & version history, 4 notification categories + lock-screen amount redaction (`hideAmountsOnLockScreen`), VAPID Web Push subscriptions, Passkeys, invite rotation, authenticated CSV/JSON exports, and account self-deletion.
+4. **Cross-Platform PWA (`src/sw.ts`, `vite.config.ts`):** Android Chrome installability, iOS Safari Home Screen guidance, safe-area inset handling, branded offline fallback (`/offline.html`), and Web Push alerts.
 
 ---
 
-## Local Setup & Running
+## Local Setup & Scripts
 
 1. **Install dependencies:**
    ```bash
    npm install
    ```
 2. **Configure environment variables:**
-   Copy `.env.example` to `.env` and configure `SESSION_SECRET`, optional `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` (generated via `npx web-push generate-vapid-keys`), and `CRON_SECRET`.
-3. **Run development server (Express + Vite + WebSocket on port 3000):**
+   Copy `.env.example` to `.env` (see `ENVIRONMENT_VARIABLES.md` for details).
+3. **Run local dev server (Express + Vite on port 3000):**
    ```bash
    npm run dev
    ```
-4. **Run automated unit & integration tests:**
+4. **Run automated tests, typecheck, and build:**
    ```bash
    npm test
-   ```
-5. **Typecheck & Production Build:**
-   ```bash
-   npm run lint && npm run build
-   npm start
+   npm run lint
+   npm run build
    ```
 
 ---
 
-## Handover & Deployment Documentation
+## Documentation Index
 
-- `HANDOVER.md` — Architecture overview, environment variables, Codex PostgreSQL/Vercel adaptation checklist, and deployment notes.
-- `IMPLEMENTATION_STATUS.md` — Detailed breakdown of implemented features vs. remaining external production provisioning steps.
-- `TESTING.md` — Automated test coverage vs. manual physical Android Chrome and iPhone Safari verification checklist.
+- `PRODUCTION_AUDIT.md` — Comprehensive audit findings and remediation summary.
+- `FEATURE_SIMPLIFICATION.md` — Summary of dead/bloated modules removed vs. core features retained.
+- `ENVIRONMENT_VARIABLES.md` — Exact production & local environment variable requirements.
+- `PWA_INSTALLATION.md` — Android Chrome & iPhone Safari installation and push setup guide.
+- `HANDOVER.md` — Vercel + PostgreSQL deployment guide and operations checklist.
+- `IMPLEMENTATION_STATUS.md` — Honest status breakdown of implemented, verified, and manual steps.
+- `TESTING.md` — Automated test coverage (`pg-mem`, E2E API, security) and physical-device QA matrix.

@@ -1,6 +1,20 @@
 import { z } from 'zod';
 
+export const ALLOWED_PRESET_AVATARS = [
+  '',
+  '/src/assets/images/avatar_rival_orange_1797261931928.jpg',
+  '/src/assets/images/avatar_rival_silver_1797261932576.jpg',
+] as const;
+
 export const currencySchema = z.enum(['NGN', 'USD', 'GBP', 'EUR', 'CAD', 'GHS', 'KES']);
+
+const avatarSchema = z
+  .string()
+  .trim()
+  .refine(
+    (val) => (ALLOWED_PRESET_AVATARS as readonly string[]).includes(val),
+    'Avatar must be one of the built-in participant avatars.'
+  );
 
 export const registerSchema = z.object({
   email: z.string().trim().email('Valid email is required').max(120),
@@ -16,7 +30,7 @@ export const registerSchema = z.object({
   competitionName: z.string().trim().min(3).max(80).optional(),
   timezone: z.string().trim().default('Africa/Lagos'),
   preferredCurrency: currencySchema.default('NGN'),
-  avatarUrl: z.string().trim().max(300).optional(),
+  avatarUrl: avatarSchema.optional(),
 });
 
 export const loginSchema = z.object({
@@ -40,7 +54,7 @@ export const profileUpdateSchema = z.object({
     .regex(/^[a-zA-Z0-9_]+$/)
     .optional(),
   bio: z.string().trim().max(240).optional(),
-  avatarUrl: z.string().trim().max(500).optional(),
+  avatarUrl: avatarSchema.optional(),
   timezone: z.string().trim().max(64).optional(),
   preferredCurrency: currencySchema.optional(),
   notificationPrefs: z
@@ -48,12 +62,9 @@ export const profileUpdateSchema = z.object({
       sundayReminder: z.boolean(),
       sundayReminderHourLagos: z.number().int().min(0).max(23),
       deadlineAlerts: z.boolean(),
-      verificationAlerts: z.boolean(),
-      opportunityAlerts: z.boolean(),
+      partnerReviewAlerts: z.boolean(),
       milestoneAlerts: z.boolean(),
-      leaderboardAlerts: z.boolean(),
       hideAmountsOnLockScreen: z.boolean().default(true),
-      digestFrequency: z.enum(['instant', 'daily']),
     })
     .optional(),
 });
@@ -86,14 +97,17 @@ export const agreementProposalSchema = z.object({
   countBusinessProfits: z.boolean(),
   countInvestmentReturns: z.boolean(),
   countGifts: z.boolean(),
-  requireVerificationOverMajor: z.union([z.string(), z.number()]),
   weeklyDeadlineSundayHour: z.number().int().min(0).max(23),
-  tieBreaker: z.enum(['verified_first', 'most_weeks_won', 'earliest_to_target', 'shared_tie']),
+  tieBreaker: z.enum(['most_weeks_won', 'earliest_to_target', 'acknowledged_first', 'shared_tie']),
   winnerReward: z.string().trim().max(240),
 });
 
+export const categoryCreateSchema = z.object({
+  competitionId: z.string().trim().min(1),
+  name: z.string().trim().min(2).max(48),
+});
+
 export const incomeCreateSchema = z.object({
-  streamId: z.string().nullable().optional(),
   categorySlug: z.string().trim().min(1).max(64),
   categoryName: z.string().trim().min(1).max(64),
   sourceNature: z.enum([
@@ -118,99 +132,31 @@ export const incomeCreateSchema = z.object({
   dateReceived: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD format'),
   paymentReference: z.string().trim().max(120).default(''),
   isRealized: z.boolean().default(true),
-  requestVerification: z.boolean().default(false),
   idempotencyKey: z.string().trim().max(80).optional(),
 });
 
-export const incomeVerificationActionSchema = z.object({
-  action: z.enum(['submit', 'confirm', 'request_clarification', 'dispute', 'resolve']),
-  note: z.string().trim().max(400).default(''),
-});
-
-export const streamCreateSchema = z.object({
-  name: z.string().trim().min(2).max(100),
-  description: z.string().trim().max(400).default(''),
-  model: z.string().trim().min(2).max(80),
-  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  status: z.enum(['planned', 'active', 'paused', 'discontinued']).default('active'),
-  monthlyTargetMajor: z.union([z.string(), z.number()]).default('0'),
-  hoursInvested: z.number().min(0).max(10000).default(0),
+export const incomeAcknowledgeSchema = z.object({
+  note: z.string().trim().max(300).default(''),
 });
 
 export const goalCreateSchema = z.object({
   isShared: z.boolean().default(false),
-  type: z.enum([
-    'weekly_income',
-    'monthly_income',
-    'quarterly_income',
-    'annual_income',
-    'savings',
-    'emergency_fund',
-    'investment_contribution',
-    'business_revenue',
-    'custom',
-  ]),
+  type: z.enum(['weekly_income', 'monthly_income', 'quarterly_income', 'annual_income']),
   title: z.string().trim().min(2).max(120),
   description: z.string().trim().max(400).default(''),
   targetAmountMajor: z.union([z.string(), z.number()]),
-  currentManualMajor: z.union([z.string(), z.number()]).default('0'),
   deadline: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 });
 
 export const weeklyReviewSchema = z.object({
   weekNumber: z.number().int().min(1).max(52),
   q1EarnedSummary: z.string().trim().min(2).max(1000),
-  q2MoneySources: z.string().trim().min(2).max(1000),
-  q3WinningActions: z.string().trim().min(2).max(1000),
-  q4MissedOpportunities: z.string().trim().min(2).max(1000),
-  q5Challenges: z.string().trim().min(2).max(1000),
-  q6SkillsLearned: z.string().trim().min(2).max(1000),
-  q7DirectExpenses: z.string().trim().min(2).max(1000),
-  q8NextWeekChanges: z.string().trim().min(2).max(1000),
-  q9NextWeekTargetMajor: z.union([z.string(), z.number()]),
-  q10PartnerSupportNeeded: z.string().trim().min(2).max(1000),
-  commitments: z.array(z.string().trim().min(2).max(200)).min(1).max(6),
-});
-
-export const questCreateSchema = z.object({
-  title: z.string().trim().min(2).max(140),
-  description: z.string().trim().max(500).default(''),
-  deadline: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  priority: z.enum(['low', 'medium', 'high', 'critical']).default('medium'),
-  relatedStreamId: z.string().nullable().optional(),
-  expectedOutcome: z.string().trim().max(240).default(''),
-  assignToPartner: z.boolean().default(false),
-});
-
-export const opportunityCreateSchema = z.object({
-  title: z.string().trim().min(2).max(140),
-  description: z.string().trim().max(1000).default(''),
-  category: z.enum([
-    'business_idea',
-    'freelance',
-    'job_opening',
-    'potential_client',
-    'investment_research',
-    'learning_resource',
-    'partnership',
-    'tool',
-    'funding',
-  ]),
-  assignedToUserId: z.string().nullable().optional(),
-  estimatedValueNgnMajor: z.union([z.string(), z.number()]).nullable().optional(),
-  linkUrl: z
-    .string()
-    .trim()
-    .max(400)
-    .refine(
-      (val) => val === '' || /^https?:\/\//i.test(val),
-      'Link URL must start with http:// or https://'
-    )
-    .default(''),
-});
-
-export const commentCreateSchema = z.object({
-  targetType: z.enum(['activity', 'review', 'opportunity', 'income']),
-  targetId: z.string().min(1),
-  body: z.string().trim().min(1).max(600),
+  q2IncomeDrivers: z.string().trim().min(2).max(1000),
+  q3WhatWorked: z.string().trim().min(2).max(1000),
+  q4Challenges: z.string().trim().min(2).max(1000),
+  q5Improvements: z.string().trim().min(2).max(1000),
+  q6NextWeekTargetMajor: z.union([z.string(), z.number()]),
+  q7NextWeekActions: z.string().trim().min(2).max(1200),
+  q8PartnerSupport: z.string().trim().min(2).max(1000),
+  commitments: z.array(z.string().trim().min(2).max(200)).min(1).max(6).optional(),
 });

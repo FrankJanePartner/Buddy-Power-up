@@ -66,6 +66,46 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   return data as T;
 }
 
+async function downloadAuthenticatedFile(path: string, fallbackFileName: string) {
+  const headers = new Headers();
+  headers.set('X-Requested-With', 'RIVAL2027-PWA');
+  if (memoryToken) {
+    headers.set('Authorization', `Bearer ${memoryToken}`);
+  }
+
+  const res = await fetch(path, {
+    method: 'GET',
+    headers,
+    credentials: 'include',
+  });
+
+  if (!res.ok) {
+    const text = await res.text();
+    let msg = `Download failed (${res.status})`;
+    try {
+      const parsed = JSON.parse(text) as { error?: string };
+      if (parsed?.error) msg = parsed.error;
+    } catch {
+      // ignore non-json error
+    }
+    throw new Error(msg);
+  }
+
+  const blob = await res.blob();
+  const disposition = res.headers.get('content-disposition') || '';
+  const match = disposition.match(/filename="?([^";]+)"?/i);
+  const fileName = match?.[1] || fallbackFileName;
+
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export const api = {
   getPublicStatus: () => apiRequest<PublicArenaStatus>('/api/auth/public-status'),
 
@@ -175,12 +215,6 @@ export const api = {
       { method: 'POST' }
     ),
 
-  createCompetition: (body: { name: string; year: number; sourceCompetitionId?: string }) =>
-    apiRequest<{ competitionId: string }>('/api/competitions', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
-
   proposeAgreement: (body: Record<string, unknown>) =>
     apiRequest('/api/agreement/propose', { method: 'POST', body: JSON.stringify(body) }),
 
@@ -211,41 +245,14 @@ export const api = {
   deleteIncome: (id: string) =>
     apiRequest(`/api/incomes/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
-  verifyIncome: (id: string, body: { action: string; note?: string }) =>
-    apiRequest(`/api/incomes/${encodeURIComponent(id)}/verification`, {
+  acknowledgeIncome: (id: string, note = '') =>
+    apiRequest(`/api/incomes/${encodeURIComponent(id)}/acknowledge`, {
       method: 'POST',
-      body: JSON.stringify(body),
+      body: JSON.stringify({ note }),
     }),
-
-  uploadEvidence: (
-    incomeId: string,
-    body: { fileName: string; mimeType: string; dataBase64: string; redactedNote?: string }
-  ) =>
-    apiRequest(`/api/incomes/${encodeURIComponent(incomeId)}/evidence`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
-
-  createStream: (body: Record<string, unknown>) =>
-    apiRequest('/api/streams', { method: 'POST', body: JSON.stringify(body) }),
-
-  updateStream: (id: string, body: Record<string, unknown>) =>
-    apiRequest(`/api/streams/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(body),
-    }),
-
-  deleteStream: (id: string) =>
-    apiRequest(`/api/streams/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   createGoal: (body: Record<string, unknown>) =>
     apiRequest('/api/goals', { method: 'POST', body: JSON.stringify(body) }),
-
-  contributeGoal: (id: string, amountMajor: string) =>
-    apiRequest(`/api/goals/${encodeURIComponent(id)}/contribute`, {
-      method: 'POST',
-      body: JSON.stringify({ amountMajor }),
-    }),
 
   deleteGoal: (id: string) =>
     apiRequest(`/api/goals/${encodeURIComponent(id)}`, { method: 'DELETE' }),
@@ -259,99 +266,17 @@ export const api = {
   acknowledgeCommitment: (id: string) =>
     apiRequest(`/api/commitments/${encodeURIComponent(id)}/acknowledge`, { method: 'POST' }),
 
-  createQuest: (body: Record<string, unknown>) =>
-    apiRequest('/api/quests', { method: 'POST', body: JSON.stringify(body) }),
-
-  updateQuest: (id: string, body: Record<string, unknown>) =>
-    apiRequest(`/api/quests/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(body),
-    }),
-
-  deleteQuest: (id: string) =>
-    apiRequest(`/api/quests/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-
-  createOpportunity: (body: Record<string, unknown>) =>
-    apiRequest('/api/opportunities', { method: 'POST', body: JSON.stringify(body) }),
-
-  updateOpportunity: (id: string, body: Record<string, unknown>) =>
-    apiRequest(`/api/opportunities/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(body),
-    }),
-
-  bookmarkOpportunity: (id: string) =>
-    apiRequest(`/api/opportunities/${encodeURIComponent(id)}/bookmark`, { method: 'POST' }),
-
-  addComment: (body: { targetType: string; targetId: string; body: string; competitionId: string }) =>
-    apiRequest('/api/comments', { method: 'POST', body: JSON.stringify(body) }),
-
-  reactActivity: (id: string, emoji: string) =>
-    apiRequest(`/api/activities/${encodeURIComponent(id)}/react`, {
-      method: 'POST',
-      body: JSON.stringify({ emoji }),
-    }),
-
   markNotificationsRead: (id?: string) =>
     apiRequest('/api/notifications/read', {
       method: 'POST',
       body: JSON.stringify({ id }),
     }),
 
-  updateAchievementThreshold: (id: string, threshold: number) =>
-    apiRequest(`/api/achievements/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ threshold }),
-    }),
+  downloadExport: (format: 'csv' | 'json', competitionId: string) =>
+    downloadAuthenticatedFile(
+      `/api/export/${format}?competitionId=${encodeURIComponent(competitionId)}`,
+      `rival-2027-export.${format}`
+    ),
 
   deleteAccount: () => apiRequest('/api/account', { method: 'DELETE' }),
 };
-
-export function connectRealtime(
-  token: string,
-  handlers: {
-    onRefresh: () => void;
-    onPresence: (onlineUserIds: string[]) => void;
-  }
-) {
-  let closed = false;
-  let ws: WebSocket | null = null;
-  let retryTimer: ReturnType<typeof setTimeout> | null = null;
-
-  const connect = () => {
-    if (closed) return;
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    ws = new WebSocket(`${proto}//${window.location.host}/ws`);
-    ws.onopen = () => {
-      ws?.send(JSON.stringify({ type: 'auth', token }));
-    };
-    ws.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data) as {
-          type?: string;
-          data?: { onlineUserIds?: string[] };
-        };
-        if (msg.type === 'workspace:refresh') {
-          handlers.onRefresh();
-        } else if (msg.type === 'presence:update' && Array.isArray(msg.data?.onlineUserIds)) {
-          handlers.onPresence(msg.data.onlineUserIds);
-        }
-      } catch {
-        // ignore
-      }
-    };
-    ws.onclose = () => {
-      if (!closed) {
-        retryTimer = setTimeout(connect, 3000);
-      }
-    };
-  };
-
-  connect();
-
-  return () => {
-    closed = true;
-    if (retryTimer) clearTimeout(retryTimer);
-    ws?.close();
-  };
-}

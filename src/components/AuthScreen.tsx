@@ -273,7 +273,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </h1>
 
             <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              Built for two accountability partners challenging each other to build monetizable skills, launch income streams, and track every realized Naira across all 52 weeks of 2027.
+              Built for two accountability partners challenging each other to build monetizable skills, record extra earnings, and stay accountable across all 52 weeks of 2027.
             </p>
 
             <div className="pt-2 space-y-3 border-t border-slate-200 dark:border-white/10 text-xs text-slate-600 dark:text-slate-300">

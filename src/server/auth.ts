@@ -1,10 +1,28 @@
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 
-const SESSION_SECRET =
-  process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
-    ? process.env.SESSION_SECRET
-    : crypto.randomBytes(32).toString('hex');
+let cachedDevSecret: string | null = null;
+
+export function getSessionSecret(): string {
+  const isProductionRuntime =
+    process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+  const configured = process.env.SESSION_SECRET?.trim();
+  if (configured && configured.length >= 32) {
+    return configured;
+  }
+  if (isProductionRuntime) {
+    throw new Error(
+      'SESSION_SECRET environment variable (at least 32 characters) is required in production.'
+    );
+  }
+  if (configured && configured.length >= 16) {
+    return configured;
+  }
+  if (!cachedDevSecret) {
+    cachedDevSecret = crypto.randomBytes(32).toString('hex');
+  }
+  return cachedDevSecret;
+}
 
 export const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 
@@ -42,8 +60,9 @@ export interface TokenPayload {
 }
 
 export function signSessionToken(payload: TokenPayload): string {
+  const secret = getSessionSecret();
   const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(body).digest('base64url');
+  const sig = crypto.createHmac('sha256', secret).update(body).digest('base64url');
   return `${body}.${sig}`;
 }
 
@@ -52,7 +71,8 @@ export function verifySessionToken(token: string): TokenPayload | null {
   if (parts.length !== 2) return null;
   const [body, sig] = parts;
   if (!body || !sig) return null;
-  const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(body).digest('base64url');
+  const secret = getSessionSecret();
+  const expectedSig = crypto.createHmac('sha256', secret).update(body).digest('base64url');
   const sigBuf = Buffer.from(sig);
   const expectedBuf = Buffer.from(expectedSig);
   if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
@@ -77,7 +97,6 @@ export function generateInviteToken(): string {
   return crypto.randomBytes(18).toString('base64url');
 }
 
-// Simple sliding-window rate limiter per IP + bucket
 const rateBuckets = new Map<string, number[]>();
 
 export function rateLimit(bucket: string, maxRequests: number, windowMs: number) {

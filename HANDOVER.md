@@ -1,58 +1,48 @@
-# RIVAL 2027 — Codex & Production Handover Guide
+# RIVAL 2027 — Deployment & Operations Handover Guide
 
-This document summarizes everything needed for Codex or an engineer to take RIVAL 2027 from this complete Node/Express + Vite codebase to live private deployment for two participants (one Android Chrome user, one iPhone Safari user).
-
----
-
-## 1. Current Architecture
-
-- **Frontend:** React 19 + TypeScript + Tailwind CSS v4 + Recharts + Lucide Icons (`src/`).
-- **PWA / Service Worker:** `vite-plugin-pwa` in `injectManifest` mode compiling `src/sw.ts` (Workbox precaching, `NetworkOnly` for `/api/*` and `/ws`, offline fallback to `/offline.html`, Web Push & notification deep-link handling).
-- **Backend (`server.ts` & `src/server/`):**
-  - `src/server/app.ts`: Express REST API with `HttpOnly` cookie sessions (`SameSite=None; Secure; Partitioned` over HTTPS), Bearer token fallback for WebSockets/tests, CSRF guard (`X-Requested-With: RIVAL2027-PWA` or same-host `Origin`), rate limiting, WebAuthn passkeys (`@simplewebauthn/server`), and Web Push endpoints.
-  - `src/server/push.ts`: VAPID Web Push dispatcher (`web-push`), lock-screen financial amount redaction (`hideAmountsOnLockScreen`), expired subscription cleanup, and reminder runner.
-  - `src/server/store.ts`: Atomic JSON file store (`data/rival2027.db.json`) and local redacted evidence storage (`data/uploads/`).
-  - `src/server/ws.ts`: WebSocket hub mounted on `/ws` (`noServer: true`).
+This guide documents how RIVAL 2027 runs in local development vs. Vercel Serverless + managed PostgreSQL (`Supabase` or `Neon`).
 
 ---
 
-## 2. Environment Variables Required in Production
+## 1. Architecture Overview
 
-Set these in your hosting environment (and locally in `.env`):
-
-| Variable | Required | Purpose |
-| --- | --- | --- |
-| `SESSION_SECRET` | Yes (prod) | 32+ char secret for HMAC session signing |
-| `APP_URL` | Yes (prod) | Canonical `https://...` URL (used for WebAuthn RP ID / Origin checks & OAuth/PWA links) |
-| `VAPID_PUBLIC_KEY` | Yes (push) | Public VAPID key (`npx web-push generate-vapid-keys`) |
-| `VAPID_PRIVATE_KEY` | Yes (push) | Private VAPID key |
-| `VAPID_SUBJECT` | Yes (push) | `mailto:you@domain.com` contact URI |
-| `CRON_SECRET` | Yes (cron) | Bearer secret protecting `/api/cron/reminders` |
-| `DATABASE_URL` | For Postgres | PostgreSQL connection string (Supabase / Neon) when migrating off `PersistentStore` |
-| `DATA_DIR` | Optional | Persistent disk directory when self-hosting Node (`server.ts`) |
+- **Frontend SPA (`src/`):** React 19 + TypeScript + Tailwind CSS v4 + Recharts + Lucide Icons built into `dist/` via `vite build`.
+- **Service Worker & PWA (`src/sw.ts`):** `vite-plugin-pwa` in `injectManifest` mode generating `dist/sw.js` and `dist/manifest.webmanifest`. Caches static shell assets cleanly, leaves `/api/*` as `NetworkOnly`, renders `/offline.html` when offline navigation fails, and dispatches Web Push alerts.
+- **Backend API (`src/server/app.ts`):** Express application mounted in two entrypoints:
+  - `server.ts` — Local/Node stateful development & preview server on port `3000`.
+  - `api/index.ts` — Vercel Serverless Function handling `/api/(.*)` with lazy `store.init()` + per-request `store.sync()`.
+- **Database (`src/server/store.ts` & `db/schema.sql`):**
+  - Uses `pg.Pool` whenever `DATABASE_URL` (or an injected test pool) is provided, automatically creating all 20 relational tables cleanly without requiring `pgcrypto` extensions.
+  - Fails fast in production (`NODE_ENV=production` or `VERCEL`) if `DATABASE_URL` or `SESSION_SECRET` (`>= 32` chars) is absent.
+- **Real-Time Sync:** Replaced WebSockets (`/ws`) with Vercel-compatible visibility-aware 30-second polling plus instant `focus` / `visibilitychange` refresh and post-mutation workspace refresh.
 
 ---
 
-## 3. Critical Migration Notes for Serverless Vercel + PostgreSQL
+## 2. Vercel Deployment Checklist
 
-This sandbox runs cleanly as a stateful Node server (`npm start` -> `tsx server.ts`) backed by `PersistentStore` (`data/rival2027.db.json`). Before deploying to **Vercel Serverless Functions**, Codex should complete these infrastructure adapters:
-
-1. **Replace `PersistentStore` JSON file writes with PostgreSQL (`db/schema.sql`):**
-   - Serverless Vercel functions have an ephemeral filesystem; `data/rival2027.db.json` and `data/uploads/` do **not** persist across Vercel function cold starts.
-   - `db/schema.sql` already includes all 24 core tables plus `push_subscriptions` and `user_passkeys`. Add an `idempotency_keys` column/unique constraint on `income_records(user_id, idempotency_key)` and migrate `PersistentStore` calls to `pg` / Drizzle / Prisma against Supabase or Neon (`DATABASE_URL`).
-   - Move `data/uploads/` redacted evidence attachments to private S3/R2/Supabase Storage (keeping authenticated `/api/evidence/:id` proxy checks).
-2. **Vercel Routing & WebSockets:**
-   - Vercel Serverless Functions do not support persistent long-lived WebSocket servers on `/ws`. Either:
-     - Host `server.ts` on a persistent Node host (Render / Railway / Fly.io) where `/ws` and `PersistentStore` work immediately out of the box, **OR**
-     - On Vercel, keep REST endpoints as Vercel API routes (or Hono/Express adapter) and either swap `src/server/ws.ts` + `connectRealtime` to polling/Supabase Realtime/Pusher.
-3. **Scheduled Reminders (`vercel.json`):**
-   - `vercel.json` configures a Sunday cron job at `0 18 * * 0` UTC hitting `/api/cron/reminders`. Set `CRON_SECRET` in Vercel Project Environment Variables so Vercel authenticates the cron call automatically.
-   - Note: Hobby Vercel plans restrict cron frequency to once daily. To fire daily deadline/Sunday checks, schedule `0 17 * * *` if upgrading or keep `0 18 * * 0` for Sunday Lagos reminders.
+1. **Confirm GitHub Privacy:** Set `FrankJanePartner/Buddy-Power-up` to **Private** on GitHub before inviting participants.
+2. **Provision Managed PostgreSQL:** Create a Neon or Supabase project and obtain the pooled PostgreSQL URI (`DATABASE_URL`). Optionally apply `db/schema.sql` manually, or allow `store.init()` to create tables automatically on first boot.
+3. **Generate Secrets:** Generate `SESSION_SECRET` (`>= 32` random characters), `CRON_SECRET`, and a Web Push VAPID keypair (`npx web-push generate-vapid-keys`).
+4. **Configure Existing Vercel Project Environment Variables (Production & Preview):**
+   - `DATABASE_URL`
+   - `SESSION_SECRET`
+   - `APP_URL` (exact canonical `https://...` domain)
+   - `VAPID_PUBLIC_KEY`
+   - `VAPID_PRIVATE_KEY`
+   - `VAPID_SUBJECT` (`mailto:...`)
+   - `CRON_SECRET`
+5. **Deploy & Verify:** Push code changes to `main` (existing Vercel project deploys via `vercel.json`: `npm run build` -> `dist/` + `/api/index` serverless function + Sunday `0 18 * * 0` cron hitting `/api/cron/reminders`).
+6. **Verify Live HTTPS Endpoints:**
+   - `GET /api/health` -> `{ ok: true, storage: "postgres", initialized: ... }`
+   - `GET /manifest.webmanifest`, `GET /sw.js`, `GET /offline.html`, `GET /robots.txt` -> HTTP `200`
+   - Sign up Rival #1, copy the private invite link, and verify Rival #2 joins cleanly while a 3rd signup is blocked (`409` / `403`).
 
 ---
 
-## 4. Security & Privacy Guardrails
+## 3. Security & Privacy Controls Active
 
-- Search engines blocked via `public/robots.txt` (`Disallow: /`), `<meta name="robots" content="noindex, nofollow, noarchive" />`, and `X-Robots-Tag: noindex, nofollow, noarchive` header.
-- Uninvited public registration (`POST /api/auth/register` without `inviteToken`) returns `403` once Competition #1 is created, and `"Start Arena"` is hidden on the login screen.
-- Client IndexedDB (`rival2027_offline_v1`) stores **only** unsaved drafts and offline-queued new income submissions (`Pending Offline Sync`) scoped by `userId` and wiped on sign-out or account deletion. Auth tokens, financial ledgers, and evidence files are never cached by Workbox or saved to `localStorage`.
+- Search engines excluded via `public/robots.txt`, `<meta name="robots" content="noindex, nofollow, noarchive" />`, and server `X-Robots-Tag` headers.
+- Query-string tokens (`?token=`) are rejected everywhere; exports (`GET /api/export/csv`, `GET /api/export/json`) download authenticated `Blob` responses via `Authorization: Bearer` or `HttpOnly` session cookies.
+- Sensitive income descriptions and payment references (`isSensitiveDescription: true`) are masked for the accountability partner in `/api/workspace`, `/api/export/csv`, and `/api/export/json`.
+- Preset avatar URLs are restricted to built-in `/src/assets/images/...` assets.
+- CSV exports neutralize formula prefixes (`=`, `+`, `-`, `@`, tab, CR).

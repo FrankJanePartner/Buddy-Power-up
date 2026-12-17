@@ -1,14 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as webpushNs from 'web-push';
-
-const webpush =
-  (webpushNs as unknown as { default?: typeof webpushNs }).default ?? webpushNs;
 import { getCompetitionClock } from '../shared/finance.ts';
 import type { NotificationItem, NotificationPreferences } from '../shared/types.ts';
 import { PersistentStore, pushNotification } from './store.ts';
 
-interface VapidConfig {
+const webpush =
+  (webpushNs as unknown as { default?: typeof webpushNs }).default ?? webpushNs;
+
+export interface VapidConfig {
   publicKey: string;
   privateKey: string;
   subject: string;
@@ -16,13 +16,21 @@ interface VapidConfig {
 
 const cachedVapidByDir = new Map<string, VapidConfig>();
 
-export function getOrCreateVapidConfig(dataDir: string): VapidConfig {
+export function getOrCreateVapidConfig(dataDir: string, allowLocalFile = true): VapidConfig | null {
   const envPublic = process.env.VAPID_PUBLIC_KEY?.trim();
   const envPrivate = process.env.VAPID_PRIVATE_KEY?.trim();
   const envSubject = process.env.VAPID_SUBJECT?.trim() || 'mailto:alerts@rival2027.app';
 
   if (envPublic && envPrivate) {
     return { publicKey: envPublic, privateKey: envPrivate, subject: envSubject };
+  }
+
+  const isProduction =
+    process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+
+  // Never write ephemeral VAPID keys to disk in Vercel/production serverless containers
+  if (isProduction || !allowLocalFile) {
+    return null;
   }
 
   const existingCached = cachedVapidByDir.get(dataDir);
@@ -42,7 +50,7 @@ export function getOrCreateVapidConfig(dataDir: string): VapidConfig {
         return cfg;
       }
     } catch {
-      // regenerate cleanly
+      // regenerate cleanly in local dev
     }
   }
 
@@ -68,15 +76,12 @@ export function isNotificationEnabledForUser(
     case 'deadline':
     case 'goal_deadline':
       return prefs.deadlineAlerts;
-    case 'verification':
-      return prefs.verificationAlerts;
-    case 'opportunity':
-      return prefs.opportunityAlerts;
+    case 'partner_review':
+      return prefs.partnerReviewAlerts;
     case 'milestone':
-      return prefs.milestoneAlerts;
     case 'leaderboard':
-      return prefs.leaderboardAlerts;
-    case 'commitment':
+      return prefs.milestoneAlerts;
+    case 'acknowledgment':
     case 'agreement':
     default:
       return true;
@@ -117,7 +122,11 @@ export async function sendWebPushToUser(
     return { sent: 0, failed: 0, removedExpired: 0 };
   }
 
-  const vapid = getOrCreateVapidConfig(store.getDataDir());
+  const vapid = getOrCreateVapidConfig(store.getDataDir(), !store.isPostgres());
+  if (!vapid) {
+    return { sent: 0, failed: subs.length, removedExpired: 0 };
+  }
+
   let sent = 0;
   let failed = 0;
   const expiredIds: string[] = [];
@@ -174,11 +183,9 @@ export async function dispatchPendingPushNotifications(store: PersistentStore): 
   const pending = state.notifications.filter((n) => !dispatchedSet.has(n.id));
   if (pending.length === 0) return 0;
 
-  // Mark immediately so concurrent calls never send duplicates
   await store.mutate((draft) => {
     const existing = new Set(draft.dispatchedPushIds);
     for (const n of pending) existing.add(n.id);
-    // Keep bounded history of dispatched IDs
     draft.dispatchedPushIds = Array.from(existing).slice(-1000);
   });
 
@@ -186,9 +193,13 @@ export async function dispatchPendingPushNotifications(store: PersistentStore): 
   for (const n of pending) {
     const user = store.getState().users.find((u) => u.id === n.userId);
     if (!user) continue;
-    const prefs = {
-      ...user.notificationPrefs,
-      hideAmountsOnLockScreen: user.notificationPrefs.hideAmountsOnLockScreen ?? true,
+    const prefs: NotificationPreferences = {
+      sundayReminder: user.notificationPrefs?.sundayReminder ?? true,
+      sundayReminderHourLagos: user.notificationPrefs?.sundayReminderHourLagos ?? 19,
+      deadlineAlerts: user.notificationPrefs?.deadlineAlerts ?? true,
+      partnerReviewAlerts: user.notificationPrefs?.partnerReviewAlerts ?? true,
+      milestoneAlerts: user.notificationPrefs?.milestoneAlerts ?? true,
+      hideAmountsOnLockScreen: user.notificationPrefs?.hideAmountsOnLockScreen ?? true,
     };
     if (!isNotificationEnabledForUser(n.type, prefs)) continue;
 
@@ -231,7 +242,6 @@ export async function runScheduledReminders(store: PersistentStore, targetCompet
         const user = draft.users.find((u) => u.id === m.userId);
         if (!user) continue;
 
-        // 1. Sunday Review Session + Weekly Deadline Alert
         if (clock.currentWeek && lagosDay === 0) {
           const alreadyReviewed = draft.reviews.some(
             (r) =>
@@ -246,7 +256,7 @@ export async function runScheduledReminders(store: PersistentStore, targetCompet
                 userId: user.id,
                 type: 'sunday_session',
                 title: `Sunday Review Open (Week ${clock.currentWeek})`,
-                body: 'Submit your 10-question Sunday accountability reflection before the deadline.',
+                body: 'Submit your 8-question Sunday accountability reflection before the deadline.',
                 dedupeKey: `sunday:${comp.id}:${user.id}:w${clock.currentWeek}`,
                 actionTab: 'reviews',
               });
@@ -266,7 +276,6 @@ export async function runScheduledReminders(store: PersistentStore, targetCompet
           }
         }
 
-        // 2. Goal deadlines within 3 days
         if (user.notificationPrefs.deadlineAlerts) {
           for (const g of draft.goals) {
             if (
@@ -288,27 +297,6 @@ export async function runScheduledReminders(store: PersistentStore, targetCompet
                   actionTab: 'goals',
                 });
               }
-            }
-          }
-
-          // 3. Urgent Quest Deadlines due today
-          for (const q of draft.quests) {
-            if (
-              q.competitionId === comp.id &&
-              q.userId === user.id &&
-              q.status !== 'completed' &&
-              q.status !== 'missed' &&
-              q.deadline === clock.lagosDate
-            ) {
-              pushNotification(draft, {
-                competitionId: comp.id,
-                userId: user.id,
-                type: 'deadline',
-                title: `Quest Due Today: ${q.title}`,
-                body: `Complete and log outcome for today's ${q.priority}-priority quest.`,
-                dedupeKey: `quest_due:${q.id}:${user.id}:${clock.lagosDate}`,
-                actionTab: 'quests',
-              });
             }
           }
         }

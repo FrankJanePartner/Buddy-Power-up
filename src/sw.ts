@@ -53,9 +53,9 @@ cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
 clientsClaim();
 
-// Strictly never cache sensitive financial API calls or WebSocket upgrades
+// Strictly never cache sensitive financial API calls
 registerRoute(
-  ({ url }) => url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws'),
+  ({ url }) => url.pathname.startsWith('/api/'),
   new NetworkOnly()
 );
 

@@ -2,14 +2,6 @@ export type CurrencyCode = 'NGN' | 'USD' | 'GBP' | 'EUR' | 'CAD' | 'GHS' | 'KES'
 
 export type ParticipantSlot = 1 | 2;
 
-export type VerificationStatus =
-  | 'provisional'
-  | 'pending_verification'
-  | 'verified'
-  | 'clarification_requested'
-  | 'disputed'
-  | 'resolved';
-
 export type IncomeSourceNature =
   | 'eligible_earned'
   | 'salary'
@@ -21,45 +13,26 @@ export type IncomeSourceNature =
   | 'refund'
   | 'existing_savings';
 
-export type StreamStatus = 'planned' | 'active' | 'paused' | 'discontinued';
-
 export type GoalType =
   | 'weekly_income'
   | 'monthly_income'
   | 'quarterly_income'
-  | 'annual_income'
-  | 'savings'
-  | 'emergency_fund'
-  | 'investment_contribution'
-  | 'business_revenue'
-  | 'custom';
-
-export type QuestPriority = 'low' | 'medium' | 'high' | 'critical';
-export type QuestStatus = 'pending' | 'in_progress' | 'completed' | 'missed';
-
-export type OpportunityCategory =
-  | 'business_idea'
-  | 'freelance'
-  | 'job_opening'
-  | 'potential_client'
-  | 'investment_research'
-  | 'learning_resource'
-  | 'partnership'
-  | 'tool'
-  | 'funding';
-
-export type OpportunityStatus =
-  | 'new'
-  | 'researching'
-  | 'in_progress'
-  | 'converted_to_income'
-  | 'not_pursuing';
+  | 'annual_income';
 
 export type TieBreakerRule =
-  | 'verified_first'
   | 'most_weeks_won'
   | 'earliest_to_target'
+  | 'acknowledged_first'
   | 'shared_tie';
+
+export interface NotificationPreferences {
+  sundayReminder: boolean;
+  sundayReminderHourLagos: number; // 0-23
+  deadlineAlerts: boolean;
+  partnerReviewAlerts: boolean;
+  milestoneAlerts: boolean;
+  hideAmountsOnLockScreen: boolean;
+}
 
 export interface UserPublic {
   id: string;
@@ -70,23 +43,9 @@ export interface UserPublic {
   timezone: string;
   preferredCurrency: CurrencyCode;
   bio: string;
-  xp: number;
-  level: number;
   notificationPrefs: NotificationPreferences;
   createdAt: string;
   updatedAt: string;
-}
-
-export interface NotificationPreferences {
-  sundayReminder: boolean;
-  sundayReminderHourLagos: number; // 0-23
-  deadlineAlerts: boolean;
-  verificationAlerts: boolean;
-  opportunityAlerts: boolean;
-  milestoneAlerts: boolean;
-  leaderboardAlerts: boolean;
-  hideAmountsOnLockScreen: boolean;
-  digestFrequency: 'instant' | 'daily';
 }
 
 export interface StoredPasskeyPublic {
@@ -123,7 +82,7 @@ export interface Competition {
   tagline: string;
   timezone: string;
   baseCurrency: CurrencyCode;
-  startsAt: string; // ISO in Africa/Lagos
+  startsAt: string;
   endsAt: string;
   status: 'preparation' | 'active' | 'archived';
   maxParticipants: number;
@@ -142,29 +101,6 @@ export interface CompetitionParticipant {
   joinedAt: string;
 }
 
-export interface CompetitionAgreement {
-  id: string;
-  competitionId: string;
-  activeVersion: number;
-  annualTargetMinor: number;
-  monthlyTargetMinor: number;
-  weeklyTargetMinor: number;
-  eligibleCategories: string[];
-  countSalary: boolean;
-  countBusinessProfits: boolean;
-  countInvestmentReturns: boolean;
-  countGifts: boolean;
-  requireVerificationOverMinor: number; // 0 = optional, >0 requires verification above threshold
-  weeklyDeadlineSundayHour: number; // e.g., 22 (10 PM Lagos)
-  scoringMetric: 'net_eligible_ngn';
-  tieBreaker: TieBreakerRule;
-  winnerReward: string;
-  acceptedByUserIds: string[];
-  status: 'draft' | 'active' | 'pending_amendment';
-  pendingAmendment?: AgreementAmendmentDraft | null;
-  updatedAt: string;
-}
-
 export interface AgreementAmendmentDraft {
   proposedByUserId: string;
   proposedAt: string;
@@ -177,11 +113,32 @@ export interface AgreementAmendmentDraft {
   countBusinessProfits: boolean;
   countInvestmentReturns: boolean;
   countGifts: boolean;
-  requireVerificationOverMinor: number;
   weeklyDeadlineSundayHour: number;
   tieBreaker: TieBreakerRule;
   winnerReward: string;
   acceptedByUserIds: string[];
+}
+
+export interface CompetitionAgreement {
+  id: string;
+  competitionId: string;
+  activeVersion: number;
+  annualTargetMinor: number;
+  monthlyTargetMinor: number;
+  weeklyTargetMinor: number;
+  eligibleCategories: string[];
+  countSalary: boolean;
+  countBusinessProfits: boolean;
+  countInvestmentReturns: boolean;
+  countGifts: boolean;
+  weeklyDeadlineSundayHour: number;
+  scoringMetric: 'net_eligible_ngn';
+  tieBreaker: TieBreakerRule;
+  winnerReward: string;
+  acceptedByUserIds: string[];
+  status: 'draft' | 'active' | 'pending_amendment';
+  pendingAmendment?: AgreementAmendmentDraft | null;
+  updatedAt: string;
 }
 
 export interface AgreementVersion {
@@ -204,39 +161,10 @@ export interface IncomeCategory {
   createdByUserId: string | null;
 }
 
-export interface IncomeStream {
-  id: string;
-  competitionId: string;
-  userId: string;
-  name: string;
-  description: string;
-  model: string;
-  startDate: string; // YYYY-MM-DD
-  status: StreamStatus;
-  monthlyTargetMinor: number;
-  hoursInvested: number;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface SupportingEvidence {
-  id: string;
-  competitionId: string;
-  incomeRecordId: string;
-  userId: string;
-  originalName: string;
-  mimeType: string;
-  sizeBytes: number;
-  storageKey: string;
-  redactedNote: string;
-  uploadedAt: string;
-}
-
 export interface IncomeRecord {
   id: string;
   competitionId: string;
   userId: string;
-  streamId: string | null;
   categorySlug: string;
   categoryName: string;
   sourceNature: IncomeSourceNature;
@@ -244,26 +172,23 @@ export interface IncomeRecord {
   description: string;
   isSensitiveDescription: boolean;
   currency: CurrencyCode;
-  grossAmountMinor: number; // in original currency
-  directExpenseMinor: number; // in original currency
-  netAmountMinor: number; // in original currency
-  exchangeRateMicros: number; // 1 unit of currency = (exchangeRateMicros / 1_000_000) NGN
-  conversionDate: string; // YYYY-MM-DD
+  grossAmountMinor: number;
+  directExpenseMinor: number;
+  netAmountMinor: number;
+  exchangeRateMicros: number;
+  conversionDate: string;
   grossNgnMinor: number;
   directExpenseNgnMinor: number;
   netNgnMinor: number;
-  dateReceived: string; // YYYY-MM-DD
-  weekNumber: number | null; // 1..52 for 2027, null if outside 2027
+  dateReceived: string;
+  weekNumber: number | null;
   paymentReference: string;
   isRealized: boolean;
   isEligible: boolean;
   eligibilityReason: string;
-  verificationStatus: VerificationStatus;
-  verifiedByUserId: string | null;
-  verifiedAt: string | null;
-  verificationNote: string;
-  disputeReason: string;
-  evidenceIds: string[];
+  acknowledgedByUserId: string | null;
+  acknowledgedAt: string | null;
+  acknowledgmentNote: string;
   isDeleted: boolean;
   createdAt: string;
   updatedAt: string;
@@ -277,10 +202,8 @@ export interface FinancialGoal {
   type: GoalType;
   title: string;
   description: string;
-  targetAmountMinor: number; // NGN minor units
-  currentManualMinor: number; // Used for savings/emergency/investment goals separate from earned income
-  contributions: Array<{ userId: string; amountMinor: number; updatedAt: string }>;
-  deadline: string; // YYYY-MM-DD
+  targetAmountMinor: number;
+  deadline: string;
   status: 'active' | 'completed' | 'missed';
   completedAt: string | null;
   createdAt: string;
@@ -302,93 +225,24 @@ export interface WeeklyReview {
   id: string;
   competitionId: string;
   userId: string;
-  weekNumber: number; // 1..52
+  weekNumber: number;
   weekStart: string;
   weekEnd: string;
   answers: {
     q1EarnedSummary: string;
-    q2MoneySources: string;
-    q3WinningActions: string;
-    q4MissedOpportunities: string;
-    q5Challenges: string;
-    q6SkillsLearned: string;
-    q7DirectExpenses: string;
-    q8NextWeekChanges: string;
-    q9NextWeekTargetMinor: number;
-    q10PartnerSupportNeeded: string;
+    q2IncomeDrivers: string;
+    q3WhatWorked: string;
+    q4Challenges: string;
+    q5Improvements: string;
+    q6NextWeekTargetMinor: number;
+    q7NextWeekActions: string;
+    q8PartnerSupport: string;
   };
   recordedNetNgnMinor: number;
   recordedExpenseNgnMinor: number;
   commitments: string[];
   submittedAt: string;
   updatedAt: string;
-}
-
-export interface DailyQuest {
-  id: string;
-  competitionId: string;
-  userId: string; // assignee
-  createdByUserId: string;
-  isMutualChallenge: boolean;
-  acceptedByAssignee: boolean;
-  title: string;
-  description: string;
-  deadline: string; // YYYY-MM-DD
-  priority: QuestPriority;
-  status: QuestStatus;
-  relatedStreamId: string | null;
-  expectedOutcome: string;
-  actualOutcome: string;
-  completedAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface SharedOpportunity {
-  id: string;
-  competitionId: string;
-  createdByUserId: string;
-  assignedToUserId: string | null;
-  title: string;
-  description: string;
-  category: OpportunityCategory;
-  status: OpportunityStatus;
-  estimatedValueNgnMinor: number | null;
-  linkUrl: string;
-  bookmarkedByUserIds: string[];
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface AchievementDefinition {
-  id: string;
-  competitionId: string;
-  code: string;
-  title: string;
-  description: string;
-  metric: 'net_ngn_minor' | 'consistency_days' | 'consistency_weeks' | 'active_streams' | 'weeks_won' | 'quests_completed' | 'reviews_submitted';
-  threshold: number;
-  xpReward: number;
-  iconKey: string;
-}
-
-export interface UserAchievement {
-  id: string;
-  competitionId: string;
-  userId: string;
-  achievementId: string;
-  code: string;
-  unlockedAt: string;
-}
-
-export interface CommentItem {
-  id: string;
-  competitionId: string;
-  userId: string;
-  targetType: 'activity' | 'review' | 'opportunity' | 'income';
-  targetId: string;
-  body: string;
-  createdAt: string;
 }
 
 export interface NotificationItem {
@@ -398,41 +252,17 @@ export interface NotificationItem {
   type:
     | 'sunday_session'
     | 'deadline'
-    | 'verification'
+    | 'partner_review'
     | 'goal_deadline'
-    | 'opportunity'
-    | 'commitment'
     | 'milestone'
     | 'leaderboard'
-    | 'agreement';
+    | 'agreement'
+    | 'acknowledgment';
   title: string;
   body: string;
   dedupeKey: string;
   isRead: boolean;
   actionTab: string;
-  createdAt: string;
-}
-
-export interface ActivityEvent {
-  id: string;
-  competitionId: string;
-  userId: string;
-  type:
-    | 'income_recorded'
-    | 'income_verified'
-    | 'income_disputed'
-    | 'milestone_reached'
-    | 'review_submitted'
-    | 'leaderboard_changed'
-    | 'goal_completed'
-    | 'opportunity_shared'
-    | 'quest_completed'
-    | 'agreement_updated'
-    | 'participant_joined';
-  title: string;
-  summary: string;
-  reactions: Record<string, string[]>; // emoji -> userIds
-  isPrivateAmount: boolean;
   createdAt: string;
 }
 
@@ -450,8 +280,8 @@ export interface AuditLog {
 
 export interface CompetitionWeek {
   weekNumber: number;
-  startDate: string; // YYYY-MM-DD
-  endDate: string;   // YYYY-MM-DD
+  startDate: string;
+  endDate: string;
   days: number;
   label: string;
 }
@@ -464,9 +294,7 @@ export interface ParticipantStanding {
   avatarUrl: string;
   accentColor: string;
   eligibleNetNgnMinor: number;
-  verifiedNetNgnMinor: number;
-  provisionalNetNgnMinor: number;
-  disputedNetNgnMinor: number;
+  acknowledgedNetNgnMinor: number;
   grossNgnMinor: number;
   directExpenseNgnMinor: number;
   weeklyNetNgnMinor: number;
@@ -478,36 +306,24 @@ export interface ParticipantStanding {
   currentConsistencyDays: number;
   bestWeekNumber: number | null;
   bestWeekNetNgnMinor: number;
-  activeStreamsCount: number;
-  completedQuestsCount: number;
-  xp: number;
-  level: number;
+  reviewsSubmittedCount: number;
   rank: number;
 }
 
 export interface WorkspacePayload {
   currentUser: UserPublic;
   competition: Competition;
-  allCompetitions: Competition[];
   participants: Array<CompetitionParticipant & { user: UserPublic }>;
   agreement: CompetitionAgreement;
   agreementVersions: AgreementVersion[];
   categories: IncomeCategory[];
-  streams: IncomeStream[];
   incomes: IncomeRecord[];
-  evidence: SupportingEvidence[];
   goals: FinancialGoal[];
   reviews: WeeklyReview[];
   commitments: WeeklyCommitment[];
-  quests: DailyQuest[];
-  opportunities: SharedOpportunity[];
-  achievements: AchievementDefinition[];
-  userAchievements: UserAchievement[];
-  comments: CommentItem[];
   notifications: NotificationItem[];
-  activities: ActivityEvent[];
   auditLogs: AuditLog[];
-  exchangeRates: Record<CurrencyCode, number>; // rateMicros to NGN
+  exchangeRates: Record<CurrencyCode, number>;
   passkeys: StoredPasskeyPublic[];
   pushSubscriptionCount: number;
 }

@@ -10,19 +10,16 @@ import {
 } from 'recharts';
 import {
   ArrowUpRight,
-  Award,
   Calendar,
   Check,
   CheckCircle2,
-  Clock,
   Copy,
   Flame,
-  MessageSquare,
   Plus,
   ShieldAlert,
   TrendingUp,
+  Trophy,
 } from 'lucide-react';
-import { api } from '../lib/api.ts';
 import {
   computeCumulativeSeries,
   computeStandings,
@@ -30,24 +27,16 @@ import {
   getCompetitionClock,
 } from '../shared/finance.ts';
 import type { WorkspacePayload } from '../shared/types.ts';
-import { Avatar, Button, Card, Input, ProgressBar } from './ui.tsx';
+import { Avatar, Button, Card, ProgressBar } from './ui.tsx';
 
 interface DashboardViewProps {
   workspace: WorkspacePayload;
-  onlineUserIds: string[];
   onNavigate: (tab: string) => void;
-  onRefresh: () => void;
 }
 
-export const DashboardView: React.FC<DashboardViewProps> = ({
-  workspace,
-  onlineUserIds,
-  onNavigate,
-  onRefresh,
-}) => {
+export const DashboardView: React.FC<DashboardViewProps> = ({ workspace, onNavigate }) => {
   const [clock, setClock] = useState(() => getCompetitionClock());
   const [copiedInvite, setCopiedInvite] = useState(false);
-  const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
 
   useEffect(() => {
     const id = setInterval(() => setClock(getCompetitionClock()), 1000);
@@ -59,8 +48,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       computeStandings({
         participants: workspace.participants,
         incomes: workspace.incomes,
-        streams: workspace.streams,
-        quests: workspace.quests,
+        reviews: workspace.reviews,
         agreement: workspace.agreement,
       }),
     [workspace]
@@ -80,12 +68,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     [workspace.participants, workspace.incomes]
   );
 
-  const pendingQuests = workspace.quests.filter(
-    (q) => q.userId === workspace.currentUser.id && q.status !== 'completed'
-  );
   const currentWeekNum = clock.currentWeek ?? 1;
   const myCurrentWeekReview = workspace.reviews.find(
     (r) => r.userId === workspace.currentUser.id && r.weekNumber === currentWeekNum
+  );
+  const partnerReviewCount = partnerStanding?.reviewsSubmittedCount ?? 0;
+
+  const recentIncomes = useMemo(
+    () =>
+      workspace.incomes
+        .filter((i) => !i.isDeleted)
+        .slice(0, 6),
+    [workspace.incomes]
   );
 
   const inviteUrl = `${window.location.origin}/?invite=${workspace.competition.inviteToken}`;
@@ -94,24 +88,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     navigator.clipboard?.writeText(inviteUrl);
     setCopiedInvite(true);
     setTimeout(() => setCopiedInvite(false), 2000);
-  };
-
-  const handleReact = async (activityId: string, emoji: string) => {
-    await api.reactActivity(activityId, emoji);
-    onRefresh();
-  };
-
-  const handleComment = async (activityId: string) => {
-    const body = (commentDrafts[activityId] || '').trim();
-    if (!body) return;
-    await api.addComment({
-      targetType: 'activity',
-      targetId: activityId,
-      body,
-      competitionId: workspace.competition.id,
-    });
-    setCommentDrafts((prev) => ({ ...prev, [activityId]: '' }));
-    onRefresh();
   };
 
   const needsPartner = workspace.participants.length < 2;
@@ -137,7 +113,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     : '2027 Season Complete'}
               </span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">{clock.daysRemainingIn2027} days left in 2027</span>
+              <span className="font-mono tabular-nums">
+                {clock.daysRemainingIn2027} days left in 2027
+              </span>
             </div>
             <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
               {clock.phase === 'preparation'
@@ -147,7 +125,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   : '2027 Final Arena Standings'}
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-400">
-              Next Sunday Accountability Session: <span className="font-mono text-slate-900 dark:text-slate-200">{clock.nextSundayDate}</span> (Africa/Lagos)
+              Next Sunday Accountability Session:{' '}
+              <span className="font-mono text-slate-900 dark:text-slate-200">
+                {clock.nextSundayDate}
+              </span>{' '}
+              (Africa/Lagos)
             </p>
           </div>
 
@@ -171,7 +153,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </Card>
 
-      {/* Onboarding Action Prompts (only when relevant) */}
+      {/* Onboarding Action Prompts (only when needed) */}
       {(needsPartner || needsMySignature || hasPendingAmendment) && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {needsPartner && (
@@ -188,7 +170,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </div>
               </div>
               <Button variant="secondary" size="sm" onClick={handleCopyInvite}>
-                {copiedInvite ? <Check className="h-4 w-4 text-emerald-500" /> : <Copy className="h-4 w-4" />}
+                {copiedInvite ? (
+                  <Check className="h-4 w-4 text-emerald-500" />
+                ) : (
+                  <Copy className="h-4 w-4" />
+                )}
                 {copiedInvite ? 'Copied Link' : 'Copy Invite Link'}
               </Button>
             </Card>
@@ -204,7 +190,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     : 'Sign Competition Agreement'}
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-400">
-                  Both participants must review and accept the rules in Settings to lock the 2027 charter.
+                  Both participants must accept the rules in Settings to lock the 2027 charter.
                 </p>
               </div>
               <Button variant="secondary" size="sm" onClick={() => onNavigate('settings')}>
@@ -227,9 +213,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {formatMoney(myStanding?.eligibleNetNgnMinor ?? 0, 'NGN')}
           </div>
           <div className="space-y-1.5">
-            <ProgressBar value={myStanding?.annualTargetCompletionPct ?? 0} color={myStanding?.slot === 1 ? 'orange' : 'silver'} />
+            <ProgressBar
+              value={myStanding?.annualTargetCompletionPct ?? 0}
+              color={myStanding?.slot === 1 ? 'orange' : 'silver'}
+            />
             <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400 font-mono">
-              <span>{myStanding?.annualTargetCompletionPct ?? 0}% of target</span>
+              <span>{myStanding?.annualTargetCompletionPct ?? 0}% of annual target</span>
               <span>{formatMoney(workspace.agreement.annualTargetMinor, 'NGN', true)}</span>
             </div>
           </div>
@@ -251,7 +240,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               color={partnerStanding?.slot === 1 ? 'orange' : 'silver'}
             />
             <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400 font-mono">
-              <span>{partnerStanding?.annualTargetCompletionPct ?? 0}% of target</span>
+              <span>{partnerStanding?.annualTargetCompletionPct ?? 0}% of annual target</span>
               <span>{partnerStanding ? `${partnerStanding.weeksWon} wks won` : 'Awaiting join'}</span>
             </div>
           </div>
@@ -266,7 +255,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {formatMoney(combinedEligibleNetNgnMinor, 'NGN')}
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400">
-            Joint 2027 wealth generated outside excluded inflows
+            Combined eligible net wealth built together in 2027
           </div>
         </Card>
 
@@ -282,8 +271,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400">
             {leadDeltaNgnMinor === 0
-              ? 'Deadlocked tie · Verified rules apply'
-              : `${standings[0]?.displayName} holds the current edge`}
+              ? `Tied · ${workspace.agreement.tieBreaker.replace(/_/g, ' ')}`
+              : `${standings[0]?.displayName} holds the lead`}
           </div>
         </Card>
       </div>
@@ -298,7 +287,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   Rival #2 Spot Available
                 </div>
                 <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Once your friend registers with the private invite link, their live head-to-head metrics will appear here.
+                  Once your friend registers using the private invite link, their head-to-head
+                  metrics will appear here.
                 </p>
                 <Button variant="secondary" size="sm" onClick={handleCopyInvite}>
                   <Copy className="h-4 w-4" />
@@ -308,7 +298,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             );
           }
 
-          const isOnline = onlineUserIds.includes(participant.userId);
           const isOrange = participant.slot === 1;
 
           return (
@@ -334,18 +323,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         #{participant.rank}
                       </span>
                     </div>
-                    <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                      <span>@{participant.username}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>Level {participant.level}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{isOnline ? 'Live now' : 'Offline'}</span>
+                    <div className="text-xs text-slate-500 dark:text-slate-400">
+                      @{participant.username}
                     </div>
                   </div>
                 </div>
 
                 <div className="text-right shrink-0">
-                  <div className="text-xs text-slate-500 dark:text-slate-400">Streak</div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">Logging Streak</div>
                   <div className="flex items-center justify-end gap-1 font-mono text-sm font-semibold text-slate-900 dark:text-white">
                     <Flame className={`h-4 w-4 ${isOrange ? 'text-[#FF6B1A]' : 'text-slate-400'}`} />
                     {participant.currentConsistencyDays}d
@@ -378,21 +363,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
               <div className="grid grid-cols-3 gap-3 pt-3 border-t border-slate-200 dark:border-white/10 text-xs text-slate-600 dark:text-slate-400">
                 <div>
-                  Active Streams:{' '}
-                  <span className="font-mono text-slate-900 dark:text-white">
-                    {participant.activeStreamsCount}
-                  </span>
-                </div>
-                <div>
                   Weeks Won:{' '}
                   <span className="font-mono text-slate-900 dark:text-white">
                     {participant.weeksWon}
                   </span>
                 </div>
                 <div>
-                  Quests Done:{' '}
+                  Sunday Reviews:{' '}
                   <span className="font-mono text-slate-900 dark:text-white">
-                    {participant.completedQuestsCount}
+                    {participant.reviewsSubmittedCount}
+                  </span>
+                </div>
+                <div>
+                  Acknowledged:{' '}
+                  <span className="font-mono text-slate-900 dark:text-white">
+                    {formatMoney(participant.acknowledgedNetNgnMinor, 'NGN', true)}
                   </span>
                 </div>
               </div>
@@ -401,7 +386,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         })}
       </div>
 
-      {/* Main Cumulative Chart & Action Panel */}
+      {/* Main Cumulative Chart & Sunday Accountability Summary */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <Card className="lg:col-span-8 p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -410,7 +395,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 52-Week Cumulative Earnings Race
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Realized eligible net NGN across 2027 weekly boundaries
+                Realized eligible net NGN across all 52 weeks of 2027
               </p>
             </div>
             <div className="flex items-center gap-4 text-xs">
@@ -492,12 +477,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </Card>
 
-        {/* Accountability Checklist & Sunday Review */}
+        {/* Sunday Check-In & Season Prize Card */}
         <Card className="lg:col-span-4 p-6 flex flex-col justify-between space-y-5">
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-                Accountability Queue
+                Sunday Check-In
               </h2>
               <Calendar className="h-4 w-4 text-slate-400" />
             </div>
@@ -505,7 +490,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="rounded-lg border border-slate-200 dark:border-white/10 p-3.5 space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-medium text-slate-900 dark:text-white">
-                  Sunday Review · Week {currentWeekNum}
+                  Week {currentWeekNum} Reflection
                 </span>
                 <span
                   className={`font-mono ${
@@ -516,7 +501,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Complete all 10 reflection questions and lock next week&apos;s commitments.
+                Complete the 8 focused Sunday accountability questions and set commitments for next
+                week.
               </p>
               <Button
                 variant="secondary"
@@ -528,169 +514,97 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </Button>
             </div>
 
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                <span>Open Quests ({pendingQuests.length})</span>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('quests')}
-                  className="text-[#FF6B1A] hover:underline cursor-pointer"
-                >
-                  View all
-                </button>
+            <div className="rounded-lg border border-slate-200 dark:border-white/10 p-3.5 space-y-1.5 text-xs">
+              <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+                <span>Your Weekly Target</span>
+                <span className="font-mono text-slate-900 dark:text-white">
+                  {formatMoney(workspace.agreement.weeklyTargetMinor, 'NGN')}
+                </span>
               </div>
-              {pendingQuests.length === 0 ? (
-                <div className="text-xs text-slate-500 dark:text-slate-400 py-2">
-                  No pending quests. Create a daily income quest to keep momentum high.
-                </div>
-              ) : (
-                <div className="divide-y divide-slate-200 dark:divide-white/10">
-                  {pendingQuests.slice(0, 4).map((q) => (
-                    <div key={q.id} className="py-2.5 flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-xs font-medium text-slate-900 dark:text-white truncate">
-                          {q.title}
-                        </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
-                          Due {q.deadline} · {q.priority}
-                        </div>
-                      </div>
-                      <Clock className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                    </div>
-                  ))}
-                </div>
-              )}
+              <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+                <span>Your Monthly Target</span>
+                <span className="font-mono text-slate-900 dark:text-white">
+                  {formatMoney(workspace.agreement.monthlyTargetMinor, 'NGN')}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+                <span>Partner Reviews Logged</span>
+                <span className="font-mono text-slate-900 dark:text-white">
+                  {partnerReviewCount} / 52
+                </span>
+              </div>
             </div>
           </div>
 
-          <div className="pt-3 border-t border-slate-200 dark:border-white/10 flex items-center justify-between text-xs">
-            <span className="text-slate-500 dark:text-slate-400">Badges Unlocked</span>
-            <button
-              type="button"
-              onClick={() => onNavigate('achievements')}
-              className="flex items-center gap-1.5 font-mono font-semibold text-slate-900 dark:text-white hover:text-[#FF6B1A] cursor-pointer"
-            >
-              <Award className="h-4 w-4 text-[#FF6B1A]" />
-              {
-                workspace.userAchievements.filter(
-                  (ua) => ua.userId === workspace.currentUser.id
-                ).length
-              }{' '}
-              / {workspace.achievements.length}
-            </button>
+          <div className="pt-3 border-t border-slate-200 dark:border-white/10 space-y-1.5">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
+              <Trophy className="h-3.5 w-3.5 text-[#FF6B1A]" />
+              2027 Stakes
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              {workspace.agreement.winnerReward || 'Agreement stakes not yet set.'}
+            </p>
           </div>
         </Card>
       </div>
 
-      {/* Private Shared Activity Feed */}
+      {/* Recent Recorded Income Entries */}
       <Card className="p-6 space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-3">
           <div>
             <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-              Arena Activity Feed
+              Recent Income Entries
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Private live stream of verified entries, milestones, reviews, and mutual encouragement
+              Latest entries recorded by you and your accountability partner
             </p>
           </div>
+          <Button variant="secondary" size="sm" onClick={() => onNavigate('income')}>
+            Open Ledger
+            <ArrowUpRight className="h-3.5 w-3.5" />
+          </Button>
         </div>
 
-        {workspace.activities.length === 0 ? (
+        {recentIncomes.length === 0 ? (
           <div className="py-8 text-center text-sm text-slate-500 dark:text-slate-400">
-            No activities recorded yet. Log your first income, stream, or quest to start the timeline.
+            No income entries recorded yet. Log your first payment to kick off the 2027 standings.
           </div>
         ) : (
           <div className="divide-y divide-slate-200 dark:divide-white/10">
-            {workspace.activities.slice(0, 10).map((act) => {
-              const actor = workspace.participants.find((p) => p.userId === act.userId)?.user;
-              const actComments = workspace.comments.filter(
-                (c) => c.targetType === 'activity' && c.targetId === act.id
-              );
+            {recentIncomes.map((inc) => {
+              const owner = workspace.participants.find((p) => p.userId === inc.userId);
               return (
-                <div key={act.id} className="py-4 space-y-2.5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-3">
-                      <Avatar
-                        src={actor?.avatarUrl}
-                        name={actor?.displayName ?? 'Rival'}
-                        size="sm"
-                      />
-                      <div>
-                        <div className="text-sm font-medium text-slate-900 dark:text-white">
-                          {act.title}
-                        </div>
-                        <div className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                          {act.summary}
-                        </div>
+                <div
+                  key={inc.id}
+                  className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Avatar
+                      src={owner?.user.avatarUrl}
+                      name={owner?.user.displayName ?? 'Rival'}
+                      slot={owner?.slot}
+                      size="sm"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium text-slate-900 dark:text-white truncate">
+                        {inc.sourceName}
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                        {owner?.user.displayName ?? 'Rival'} · {inc.categoryName} ·{' '}
+                        <span className="font-mono">{inc.dateReceived}</span>
                       </div>
                     </div>
-                    <span className="text-[11px] font-mono text-slate-400 shrink-0">
-                      {new Date(act.createdAt).toLocaleDateString()}
-                    </span>
                   </div>
-
-                  <div className="pl-11 flex flex-wrap items-center gap-2">
-                    {['🔥', '👏', '💪'].map((emoji) => {
-                      const count = act.reactions[emoji]?.length ?? 0;
-                      const mine = act.reactions[emoji]?.includes(workspace.currentUser.id);
-                      return (
-                        <button
-                          key={emoji}
-                          type="button"
-                          onClick={() => handleReact(act.id, emoji)}
-                          className={`min-h-[32px] px-2.5 rounded-md border text-xs flex items-center gap-1 transition-colors cursor-pointer ${
-                            mine
-                              ? 'border-[#FF6B1A] bg-[#FF6B1A]/10 text-[#FF6B1A]'
-                              : 'border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5'
-                          }`}
-                        >
-                          <span>{emoji}</span>
-                          {count > 0 && <span className="font-mono">{count}</span>}
-                        </button>
-                      );
-                    })}
-                    <span className="text-xs text-slate-400 flex items-center gap-1 ml-2">
-                      <MessageSquare className="h-3.5 w-3.5" />
-                      {actComments.length}
-                    </span>
-                  </div>
-
-                  {actComments.length > 0 && (
-                    <div className="pl-11 space-y-1.5">
-                      {actComments.map((c) => {
-                        const cu = workspace.participants.find((p) => p.userId === c.userId)?.user;
-                        return (
-                          <div
-                            key={c.id}
-                            className="text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-[#0E1116] rounded-lg px-3 py-2"
-                          >
-                            <span className="font-semibold text-slate-900 dark:text-white mr-1.5">
-                              {cu?.displayName ?? 'Rival'}:
-                            </span>
-                            {c.body}
-                          </div>
-                        );
-                      })}
+                  <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                    {inc.acknowledgedAt && (
+                      <span className="inline-flex items-center gap-1 text-xs text-emerald-500">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Ack
+                      </span>
+                    )}
+                    <div className="font-mono text-sm font-semibold text-slate-900 dark:text-white tabular-nums">
+                      {formatMoney(inc.netNgnMinor, 'NGN')}
                     </div>
-                  )}
-
-                  <div className="pl-11 flex items-center gap-2 max-w-md">
-                    <Input
-                      value={commentDrafts[act.id] ?? ''}
-                      onChange={(e) =>
-                        setCommentDrafts((prev) => ({ ...prev, [act.id]: e.target.value }))
-                      }
-                      placeholder="Add encouragement or note..."
-                      className="min-h-[38px] text-base sm:text-xs py-1"
-                    />
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => handleComment(act.id)}
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      Send
-                    </Button>
                   </div>
                 </div>
               );

@@ -14,7 +14,6 @@ export interface PendingOfflineIncome {
   lastError: string | null;
   payload: {
     competitionId: string;
-    streamId: string | null;
     categorySlug: string;
     categoryName: string;
     sourceNature: IncomeSourceNature;
@@ -28,7 +27,6 @@ export interface PendingOfflineIncome {
     dateReceived: string;
     paymentReference: string;
     isRealized: boolean;
-    requestVerification: boolean;
     idempotencyKey: string;
   };
 }

@@ -8,6 +8,7 @@ import {
   Download,
   EyeOff,
   Fingerprint,
+  LogOut,
   RefreshCw,
   Send,
   Share,
@@ -15,14 +16,14 @@ import {
   Smartphone,
   Trash2,
 } from 'lucide-react';
-import { api, getAuthToken } from '../lib/api.ts';
+import { usePWAInstall } from '../hooks/usePWAInstall.ts';
+import { api } from '../lib/api.ts';
 import { clearUserOfflineData } from '../lib/offlineDrafts.ts';
 import {
   disableBrowserWebPush,
   enableBrowserWebPush,
   getBrowserPushSubscription,
 } from '../lib/webPushClient.ts';
-import { usePWAInstall } from '../hooks/usePWAInstall.ts';
 import { minorToMajorString } from '../shared/finance.ts';
 import type {
   CurrencyCode,
@@ -72,6 +73,7 @@ export const SettingsView: React.FC<{
   const [pushBusy, setPushBusy] = useState(false);
   const [passkeyLabel, setPasskeyLabel] = useState('');
   const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [exportBusy, setExportBusy] = useState<'csv' | 'json' | null>(null);
 
   const refreshPushState = useCallback(async () => {
     try {
@@ -95,7 +97,7 @@ export const SettingsView: React.FC<{
 
   // Agreement amendment state
   const ag = workspace.agreement;
-  const [summary, setSummary] = useState('Update 2027 financial rules and targets');
+  const [summary, setSummary] = useState('Update 2027 competition rules and targets');
   const [annualMajor, setAnnualMajor] = useState(
     String(Math.round(ag.annualTargetMinor / 100))
   );
@@ -104,9 +106,6 @@ export const SettingsView: React.FC<{
   );
   const [weeklyMajor, setWeeklyMajor] = useState(
     String(Math.round(ag.weeklyTargetMinor / 100))
-  );
-  const [verifyOverMajor, setVerifyOverMajor] = useState(
-    String(Math.round(ag.requireVerificationOverMinor / 100))
   );
   const [countSalary, setCountSalary] = useState(ag.countSalary);
   const [countBusiness, setCountBusiness] = useState(ag.countBusinessProfits);
@@ -158,7 +157,6 @@ export const SettingsView: React.FC<{
         countBusinessProfits: countBusiness,
         countInvestmentReturns: countInvestments,
         countGifts,
-        requireVerificationOverMajor: verifyOverMajor,
         weeklyDeadlineSundayHour: Number(sundayHour),
         tieBreaker,
         winnerReward,
@@ -174,19 +172,38 @@ export const SettingsView: React.FC<{
     }
   };
 
+  const handleDownload = async (format: 'csv' | 'json') => {
+    setExportBusy(format);
+    setError('');
+    try {
+      await api.downloadExport(format, workspace.competition.id);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : `Failed to export ${format.toUpperCase()}`);
+    } finally {
+      setExportBusy(null);
+    }
+  };
+
   const pending = ag.pendingAmendment;
   const userSignedActive = ag.acceptedByUserIds.includes(workspace.currentUser.id);
   const userSignedPending = pending?.acceptedByUserIds.includes(workspace.currentUser.id);
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
-          Settings, Rules & Charter
-        </h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">
-          Manage your profile, dual-signed competition agreement, invite access, notifications, and backups
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
+            Rules, Profile &amp; Settings
+          </h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Manage your dual-signed 2027 charter, invite link, notifications, passkeys, and backups
+          </p>
+        </div>
+
+        <Button variant="secondary" size="sm" onClick={onSignedOut}>
+          <LogOut className="h-4 w-4" />
+          Sign Out
+        </Button>
       </div>
 
       {statusMsg && (
@@ -222,7 +239,7 @@ export const SettingsView: React.FC<{
               }}
             >
               <Check className="h-4 w-4" />
-              Accept & Sign Charter
+              Accept &amp; Sign Charter
             </Button>
           )}
         </div>
@@ -234,8 +251,8 @@ export const SettingsView: React.FC<{
             </div>
             <div className="text-xs text-slate-600 dark:text-slate-300 font-mono">
               Annual: ₦{Number(minorToMajorString(pending.annualTargetMinor)).toLocaleString()} ·
-              Salary Eligible: {pending.countSalary ? 'Yes' : 'No'} ·
-              Tie-Breaker: {pending.tieBreaker.replace(/_/g, ' ')}
+              Salary Eligible: {pending.countSalary ? 'Yes' : 'No'} · Tie-Breaker:{' '}
+              {pending.tieBreaker.replace(/_/g, ' ')}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {!userSignedPending && (
@@ -265,7 +282,7 @@ export const SettingsView: React.FC<{
         )}
 
         <form onSubmit={handleProposeAgreement} className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <FieldLabel>Annual Target (₦)</FieldLabel>
               <Input
@@ -293,15 +310,6 @@ export const SettingsView: React.FC<{
                 className="font-mono"
               />
             </div>
-            <div>
-              <FieldLabel>Require Verification Over (₦)</FieldLabel>
-              <Input
-                type="number"
-                value={verifyOverMajor}
-                onChange={(e) => setVerifyOverMajor(e.target.value)}
-                className="font-mono"
-              />
-            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -311,9 +319,9 @@ export const SettingsView: React.FC<{
                 value={tieBreaker}
                 onChange={(e) => setTieBreaker(e.target.value as TieBreakerRule)}
               >
-                <option value="verified_first">Higher Verified Net Wins</option>
                 <option value="most_weeks_won">Most Weekly Rounds Won</option>
                 <option value="earliest_to_target">Earliest to Annual Target</option>
+                <option value="acknowledged_first">Higher Partner-Acknowledged Net</option>
                 <option value="shared_tie">Declare Shared Tie</option>
               </Select>
             </div>
@@ -389,7 +397,6 @@ export const SettingsView: React.FC<{
           </Button>
         </form>
 
-        {/* Version History */}
         <div className="pt-4 border-t border-slate-200 dark:border-white/10 space-y-2">
           <div className="text-xs font-semibold text-slate-900 dark:text-white">
             Agreement Version History
@@ -413,7 +420,7 @@ export const SettingsView: React.FC<{
       {/* Profile & Notification Preferences */}
       <Card className="p-6 space-y-5">
         <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-          Participant Profile & Notifications
+          Participant Profile &amp; Notifications
         </h2>
 
         <form onSubmit={handleSaveProfile} className="space-y-4">
@@ -426,7 +433,9 @@ export const SettingsView: React.FC<{
                   type="button"
                   onClick={() => setAvatarUrl(url)}
                   className={`rounded-lg border p-1 cursor-pointer ${
-                    avatarUrl === url ? 'border-[#FF6B1A]' : 'border-slate-200 dark:border-white/10'
+                    avatarUrl === url
+                      ? 'border-[#FF6B1A]'
+                      : 'border-slate-200 dark:border-white/10'
                   }`}
                 >
                   <img
@@ -443,7 +452,11 @@ export const SettingsView: React.FC<{
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <FieldLabel>Display Name</FieldLabel>
-              <Input value={displayName} onChange={(e) => setDisplayName(e.target.value)} required />
+              <Input
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                required
+              />
             </div>
             <div>
               <FieldLabel>Username</FieldLabel>
@@ -465,15 +478,15 @@ export const SettingsView: React.FC<{
           </div>
 
           <div>
-            <FieldLabel>Bio / 2027 Mission Statement</FieldLabel>
+            <FieldLabel>2027 Goal / Mission Note</FieldLabel>
             <Textarea rows={2} value={bio} onChange={(e) => setBio(e.target.value)} />
           </div>
 
           <div className="space-y-3 pt-2">
             <div className="text-xs font-semibold text-slate-900 dark:text-white">
-              Notification Categories & Lock-Screen Privacy
+              Notification Preferences &amp; Lock-Screen Privacy
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs text-slate-700 dark:text-slate-300">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs text-slate-700 dark:text-slate-300">
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
@@ -494,29 +507,18 @@ export const SettingsView: React.FC<{
                   }
                   className="h-4 w-4 rounded accent-[#FF6B1A]"
                 />
-                Goal & Quest Deadlines
+                Weekly &amp; Target Deadlines
               </label>
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={notifPrefs.verificationAlerts}
+                  checked={notifPrefs.partnerReviewAlerts}
                   onChange={(e) =>
-                    setNotifPrefs((p) => ({ ...p, verificationAlerts: e.target.checked }))
+                    setNotifPrefs((p) => ({ ...p, partnerReviewAlerts: e.target.checked }))
                   }
                   className="h-4 w-4 rounded accent-[#FF6B1A]"
                 />
-                Verification & Disputes
-              </label>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={notifPrefs.opportunityAlerts}
-                  onChange={(e) =>
-                    setNotifPrefs((p) => ({ ...p, opportunityAlerts: e.target.checked }))
-                  }
-                  className="h-4 w-4 rounded accent-[#FF6B1A]"
-                />
-                Shared Opportunities
+                Partner Submitted Review
               </label>
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
@@ -527,18 +529,7 @@ export const SettingsView: React.FC<{
                   }
                   className="h-4 w-4 rounded accent-[#FF6B1A]"
                 />
-                Milestones & Badges
-              </label>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={notifPrefs.leaderboardAlerts}
-                  onChange={(e) =>
-                    setNotifPrefs((p) => ({ ...p, leaderboardAlerts: e.target.checked }))
-                  }
-                  className="h-4 w-4 rounded accent-[#FF6B1A]"
-                />
-                Leaderboard #1 Lead Changes
+                Key Target Milestones
               </label>
             </div>
 
@@ -557,13 +548,14 @@ export const SettingsView: React.FC<{
                   Hide financial amounts on lock screen (Recommended)
                 </strong>
                 <span className="block text-slate-500 dark:text-slate-400 mt-0.5">
-                  Redacts exact Naira/FX figures in system push notifications; open the app to view exact figures.
+                  Redacts exact Naira/FX figures in system push notifications; open the app to view
+                  exact totals.
                 </span>
               </span>
             </label>
           </div>
 
-          <Button type="submit">Save Profile & Preferences</Button>
+          <Button type="submit">Save Profile &amp; Preferences</Button>
         </form>
       </Card>
 
@@ -576,7 +568,7 @@ export const SettingsView: React.FC<{
                 Device Push Alerts
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Real-time Web Push for partner verifications, Sunday sessions, and lead changes
+                Web Push for Sunday accountability reminders, deadlines, and partner check-ins
               </p>
             </div>
             <span
@@ -594,49 +586,61 @@ export const SettingsView: React.FC<{
             </span>
           </div>
 
+          {pushStatus && !pushStatus.vapidConfigured && (
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">
+              Web Push requires <code>VAPID_PUBLIC_KEY</code>, <code>VAPID_PRIVATE_KEY</code>, and{' '}
+              <code>VAPID_SUBJECT</code> environment variables on the server.
+            </div>
+          )}
+
           {isIOS && !isInstalled && (
             <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">
-              iPhone &amp; iPad require installing RIVAL 2027 via <strong>Safari → Share → Add to Home Screen</strong> (iOS 16.4+) before Web Push notifications can be enabled.
+              iPhone &amp; iPad require installing RIVAL 2027 via{' '}
+              <strong>Safari → Share → Add to Home Screen</strong> (iOS 16.4+) before Web Push
+              notifications can be enabled.
             </div>
           )}
 
           {!pushSupported && !(isIOS && !isInstalled) && (
             <div className="rounded-lg border border-slate-200 dark:border-white/10 p-3 text-xs text-slate-500 dark:text-slate-400">
-              Push API is unavailable in this browser session. Use Android Chrome or installed iPhone Safari Home Screen app.
+              Push API is unavailable in this browser session. Use Android Chrome or the installed
+              iPhone Safari Home Screen app.
             </div>
           )}
 
           <div className="flex flex-wrap items-center gap-2">
-            {pushSupported && (!hasLocalPushSub || browserPermission !== 'granted') && (
-              <Button
-                size="sm"
-                disabled={pushBusy}
-                onClick={async () => {
-                  setPushBusy(true);
-                  setError('');
-                  setStatusMsg('');
-                  try {
-                    const res = await enableBrowserWebPush();
-                    await refreshPushState();
-                    onRefresh();
-                    if (res.subscribed) {
-                      setStatusMsg('Push notifications enabled for this device.');
-                    } else {
-                      setError('Browser notification permission was not granted.');
+            {pushSupported &&
+              pushStatus?.vapidConfigured !== false &&
+              (!hasLocalPushSub || browserPermission !== 'granted') && (
+                <Button
+                  size="sm"
+                  disabled={pushBusy}
+                  onClick={async () => {
+                    setPushBusy(true);
+                    setError('');
+                    setStatusMsg('');
+                    try {
+                      const res = await enableBrowserWebPush();
+                      await refreshPushState();
+                      onRefresh();
+                      if (res.subscribed) {
+                        setStatusMsg('Push notifications enabled for this device.');
+                      } else {
+                        setError('Browser notification permission was not granted.');
+                      }
+                    } catch (err: unknown) {
+                      setError(
+                        err instanceof Error ? err.message : 'Unable to enable push notifications'
+                      );
+                    } finally {
+                      setPushBusy(false);
                     }
-                  } catch (err: unknown) {
-                    setError(
-                      err instanceof Error ? err.message : 'Unable to enable push notifications'
-                    );
-                  } finally {
-                    setPushBusy(false);
-                  }
-                }}
-              >
-                <Bell className="h-4 w-4" />
-                {pushBusy ? 'Enabling...' : 'Enable Push Alerts'}
-              </Button>
-            )}
+                  }}
+                >
+                  <Bell className="h-4 w-4" />
+                  {pushBusy ? 'Enabling...' : 'Enable Push Alerts'}
+                </Button>
+              )}
 
             {hasLocalPushSub && (
               <>
@@ -653,7 +657,7 @@ export const SettingsView: React.FC<{
                       setStatusMsg(
                         res.sent > 0
                           ? `Test push dispatched to ${res.sent} registered device(s).`
-                          : 'No active push subscription delivered — verify device permissions.'
+                          : 'No active push subscription delivered — verify VAPID keys and device permissions.'
                       );
                     } catch (err: unknown) {
                       setError(err instanceof Error ? err.message : 'Test push failed');
@@ -726,7 +730,8 @@ export const SettingsView: React.FC<{
               Biometric &amp; Passkey Sign-In
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Sign in quickly with Face ID, Touch ID, or Android Fingerprint without typing your password
+              Sign in quickly with Face ID, Touch ID, or Android Fingerprint without typing your
+              password
             </p>
           </div>
 
@@ -734,7 +739,7 @@ export const SettingsView: React.FC<{
             <Input
               value={passkeyLabel}
               onChange={(e) => setPasskeyLabel(e.target.value)}
-              placeholder="Device label (e.g. Chidi iPhone 15)"
+              placeholder="Device label (e.g. iPhone 15)"
               className="flex-1"
             />
             <Button
@@ -775,7 +780,7 @@ export const SettingsView: React.FC<{
 
           {workspace.passkeys.length === 0 ? (
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              No passkeys enrolled yet. Add your phone&apos;s passkey to unlock instant biometric sign-in.
+              No passkeys enrolled yet. Add your phone&apos;s passkey to unlock biometric sign-in.
             </p>
           ) : (
             <div className="divide-y divide-slate-200 dark:divide-white/10 text-xs">
@@ -814,7 +819,8 @@ export const SettingsView: React.FC<{
             Private Invitation Link
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            RIVAL 2027 is strictly invite-only. Share this link with your second participant or rotate it to invalidate unused tokens.
+            RIVAL 2027 is strictly invite-only. Share this link with your second participant or
+            rotate it to invalidate unused tokens.
           </p>
           <div className="rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#0E1116] p-3 font-mono text-xs break-all text-slate-700 dark:text-slate-300">
             {inviteUrl}
@@ -829,7 +835,11 @@ export const SettingsView: React.FC<{
                 setTimeout(() => setCopiedInvite(false), 2000);
               }}
             >
-              {copiedInvite ? <Check className="h-4 w-4 text-emerald-500" /> : <Copy className="h-4 w-4" />}
+              {copiedInvite ? (
+                <Check className="h-4 w-4 text-emerald-500" />
+              ) : (
+                <Copy className="h-4 w-4" />
+              )}
               {copiedInvite ? 'Copied' : 'Copy Link'}
             </Button>
             <Button
@@ -862,15 +872,24 @@ export const SettingsView: React.FC<{
                 Running as installed standalone app
               </span>
             )}
-            <a
-              href={`/api/export/json?competitionId=${encodeURIComponent(
-                workspace.competition.id
-              )}&token=${encodeURIComponent(getAuthToken() || '')}`}
-              className="inline-flex items-center gap-2 min-h-[42px] px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-white/12 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/5"
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={exportBusy !== null}
+              onClick={() => void handleDownload('csv')}
             >
               <Download className="h-4 w-4" />
-              Download Full JSON Backup
-            </a>
+              {exportBusy === 'csv' ? 'Exporting CSV...' : 'Export CSV Ledger'}
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={exportBusy !== null}
+              onClick={() => void handleDownload('json')}
+            >
+              <Download className="h-4 w-4" />
+              {exportBusy === 'json' ? 'Exporting JSON...' : 'Download JSON Backup'}
+            </Button>
           </div>
 
           {!isInstalled && isIOS && (

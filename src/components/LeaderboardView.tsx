@@ -8,7 +8,8 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { CheckCircle2, Flame, ShieldCheck, Trophy } from 'lucide-react';
+import { CheckCircle2, Download, Flame, ShieldCheck, Trophy } from 'lucide-react';
+import { api } from '../lib/api.ts';
 import {
   computeStandings,
   formatMoney,
@@ -17,10 +18,13 @@ import {
   getQuarterForDate,
 } from '../shared/finance.ts';
 import type { WorkspacePayload } from '../shared/types.ts';
-import { Avatar, Card, ProgressBar } from './ui.tsx';
+import { Avatar, Button, Card, ProgressBar } from './ui.tsx';
 
 export const LeaderboardView: React.FC<{ workspace: WorkspacePayload }> = ({ workspace }) => {
-  const [timeframe, setTimeframe] = useState<'weekly' | 'monthly' | 'quarterly' | 'annual'>('annual');
+  const [timeframe, setTimeframe] = useState<'weekly' | 'monthly' | 'quarterly' | 'annual'>(
+    'annual'
+  );
+  const [weekHalf, setWeekHalf] = useState<'h1' | 'h2'>('h1');
   const clock = getCompetitionClock();
   const weeks = get2027Weeks();
 
@@ -29,14 +33,12 @@ export const LeaderboardView: React.FC<{ workspace: WorkspacePayload }> = ({ wor
       computeStandings({
         participants: workspace.participants,
         incomes: workspace.incomes,
-        streams: workspace.streams,
-        quests: workspace.quests,
+        reviews: workspace.reviews,
         agreement: workspace.agreement,
       }),
     [workspace]
   );
 
-  // Compute timeframe-specific totals strictly from eligible, non-disputed net NGN
   const timeframeMetrics = useMemo(() => {
     const activeDate = clock.lagosDate;
     const activeWeek = clock.currentWeek ?? 1;
@@ -46,26 +48,25 @@ export const LeaderboardView: React.FC<{ workspace: WorkspacePayload }> = ({ wor
     return standings
       .map((s) => {
         const userIncomes = workspace.incomes.filter(
-          (i) =>
-            !i.isDeleted &&
-            i.userId === s.userId &&
-            i.isEligible &&
-            i.verificationStatus !== 'disputed'
+          (i) => !i.isDeleted && i.userId === s.userId && i.isEligible
         );
 
         const filtered = userIncomes.filter((i) => {
           if (timeframe === 'weekly') return i.weekNumber === activeWeek;
           if (timeframe === 'monthly') return i.dateReceived.startsWith(activeMonth);
           if (timeframe === 'quarterly')
-            return i.dateReceived.startsWith('2027-') && getQuarterForDate(i.dateReceived) === activeQuarter;
+            return (
+              i.dateReceived.startsWith('2027-') &&
+              getQuarterForDate(i.dateReceived) === activeQuarter
+            );
           return true;
         });
 
         const netMinor = filtered.reduce((acc, i) => acc + i.netNgnMinor, 0);
-        const verifiedMinor = filtered
-          .filter((i) => i.verificationStatus === 'verified' || i.verificationStatus === 'resolved')
+        const acknowledgedMinor = filtered
+          .filter((i) => Boolean(i.acknowledgedAt))
           .reduce((acc, i) => acc + i.netNgnMinor, 0);
-        const provisionalMinor = netMinor - verifiedMinor;
+        const unacknowledgedMinor = netMinor - acknowledgedMinor;
 
         const targetMinor =
           timeframe === 'weekly'
@@ -82,8 +83,8 @@ export const LeaderboardView: React.FC<{ workspace: WorkspacePayload }> = ({ wor
         return {
           ...s,
           periodNetMinor: netMinor,
-          periodVerifiedMinor: verifiedMinor,
-          periodProvisionalMinor: provisionalMinor,
+          periodAcknowledgedMinor: acknowledgedMinor,
+          periodUnacknowledgedMinor: unacknowledgedMinor,
           periodCompletionPct: completionPct,
         };
       })
@@ -93,13 +94,10 @@ export const LeaderboardView: React.FC<{ workspace: WorkspacePayload }> = ({ wor
   const weeklyBarData = useMemo(() => {
     const p1 = workspace.participants.find((p) => p.slot === 1);
     const p2 = workspace.participants.find((p) => p.slot === 2);
-    return weeks.slice(0, 26).map((w) => {
+    const slice = weekHalf === 'h1' ? weeks.slice(0, 26) : weeks.slice(26, 52);
+    return slice.map((w) => {
       const wIncs = workspace.incomes.filter(
-        (i) =>
-          !i.isDeleted &&
-          i.isEligible &&
-          i.verificationStatus !== 'disputed' &&
-          i.weekNumber === w.weekNumber
+        (i) => !i.isDeleted && i.isEligible && i.weekNumber === w.weekNumber
       );
       return {
         week: `W${w.weekNumber}`,
@@ -115,11 +113,18 @@ export const LeaderboardView: React.FC<{ workspace: WorkspacePayload }> = ({ wor
         ),
       };
     });
-  }, [workspace, weeks]);
+  }, [workspace, weeks, weekHalf]);
 
   const leadGap =
     timeframeMetrics.length >= 2
       ? timeframeMetrics[0].periodNetMinor - timeframeMetrics[1].periodNetMinor
+      : 0;
+
+  const seasonLeader = standings[0];
+  const seasonRunnerUp = standings[1];
+  const seasonLeadGap =
+    seasonLeader && seasonRunnerUp
+      ? seasonLeader.eligibleNetNgnMinor - seasonRunnerUp.eligibleNetNgnMinor
       : 0;
 
   return (
@@ -127,10 +132,10 @@ export const LeaderboardView: React.FC<{ workspace: WorkspacePayload }> = ({ wor
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
-            Live Competition Leaderboard
+            Competition Leaderboard
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Ranked strictly by eligible net NGN earnings · Gamification XP never alters financial rank
+            Ranked strictly by eligible realized net NGN across 2027
           </p>
         </div>
 
@@ -209,21 +214,20 @@ export const LeaderboardView: React.FC<{ workspace: WorkspacePayload }> = ({ wor
                 </div>
               </div>
 
-              {/* Verified vs Provisional Split */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-slate-200 dark:border-white/10">
                 <div>
                   <div className="flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400">
                     <ShieldCheck className="h-3.5 w-3.5" />
-                    Verified
+                    Acknowledged
                   </div>
                   <div className="font-mono text-sm font-semibold text-slate-900 dark:text-white tabular-nums mt-0.5">
-                    {formatMoney(m.periodVerifiedMinor, 'NGN', true)}
+                    {formatMoney(m.periodAcknowledgedMinor, 'NGN', true)}
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-amber-600 dark:text-amber-400">Provisional</div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">Pending Ack</div>
                   <div className="font-mono text-sm font-semibold text-slate-900 dark:text-white tabular-nums mt-0.5">
-                    {formatMoney(m.periodProvisionalMinor, 'NGN', true)}
+                    {formatMoney(m.periodUnacknowledgedMinor, 'NGN', true)}
                   </div>
                 </div>
                 <div>
@@ -247,21 +251,52 @@ export const LeaderboardView: React.FC<{ workspace: WorkspacePayload }> = ({ wor
         })}
       </div>
 
-      {/* Weekly Head-to-Head Chart */}
+      {/* Weekly Head-to-Head Chart (26-week toggle so all 52 weeks fit cleanly) */}
       <Card className="p-6 space-y-4">
-        <div>
-          <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-            Weekly Net Earnings Comparison (Weeks 1–26)
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Weekly round totals used to calculate weekly winners and streaks
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+              Weekly Net Earnings Comparison ({weekHalf === 'h1' ? 'Weeks 1–26' : 'Weeks 27–52'})
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Weekly round totals used to compute weekly round winners and win streaks
+            </p>
+          </div>
+          <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#0B0D10] self-start">
+            <button
+              type="button"
+              onClick={() => setWeekHalf('h1')}
+              className={`min-h-[34px] px-3 text-xs font-medium rounded-md cursor-pointer ${
+                weekHalf === 'h1'
+                  ? 'bg-white dark:bg-[#191D25] text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-500'
+              }`}
+            >
+              Weeks 1–26
+            </button>
+            <button
+              type="button"
+              onClick={() => setWeekHalf('h2')}
+              className={`min-h-[34px] px-3 text-xs font-medium rounded-md cursor-pointer ${
+                weekHalf === 'h2'
+                  ? 'bg-white dark:bg-[#191D25] text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-500'
+              }`}
+            >
+              Weeks 27–52
+            </button>
+          </div>
         </div>
         <div className="h-64 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={weeklyBarData}>
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.15)" />
-              <XAxis dataKey="week" tick={{ fontSize: 11, fill: '#94A3B8' }} axisLine={false} tickLine={false} />
+              <XAxis
+                dataKey="week"
+                tick={{ fontSize: 11, fill: '#94A3B8' }}
+                axisLine={false}
+                tickLine={false}
+              />
               <YAxis
                 tick={{ fontSize: 11, fill: '#94A3B8' }}
                 axisLine={false}
@@ -290,7 +325,9 @@ export const LeaderboardView: React.FC<{ workspace: WorkspacePayload }> = ({ wor
               {workspace.participants.some((p) => p.slot === 2) && (
                 <Bar
                   dataKey="p2"
-                  name={workspace.participants.find((p) => p.slot === 2)?.user.displayName ?? 'Rival 2'}
+                  name={
+                    workspace.participants.find((p) => p.slot === 2)?.user.displayName ?? 'Rival 2'
+                  }
                   fill="#CBD5E1"
                   radius={[4, 4, 0, 0]}
                 />
@@ -300,7 +337,7 @@ export const LeaderboardView: React.FC<{ workspace: WorkspacePayload }> = ({ wor
         </div>
       </Card>
 
-      {/* 52-Week Historical Grid */}
+      {/* 52-Week Victory Matrix */}
       <Card className="p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
@@ -308,7 +345,8 @@ export const LeaderboardView: React.FC<{ workspace: WorkspacePayload }> = ({ wor
               52-Week Victory Matrix
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Every day of 2027 mapped cleanly without gaps or overlap (Week 1: Jan 1–10 · Weeks 2–51: Mon–Sun · Week 52: Dec 27–31)
+              Every day of 2027 mapped cleanly without gaps or overlap (Week 1: Jan 1–10 · Weeks
+              2–51: Mon–Sun · Week 52: Dec 27–31)
             </p>
           </div>
           <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
@@ -352,6 +390,34 @@ export const LeaderboardView: React.FC<{ workspace: WorkspacePayload }> = ({ wor
             );
           })}
         </div>
+      </Card>
+
+      {/* Season Champion & Year-End Summary */}
+      <Card className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 text-xs font-mono text-[#FF6B1A]">
+            <Trophy className="h-4 w-4" />
+            {clock.phase === 'ended' ? 'Official 2027 Champion Determination' : 'Current 2027 Pace Leader'}
+          </div>
+          <div className="text-lg font-display font-bold text-slate-900 dark:text-white">
+            {seasonLeadGap > 0 && seasonLeader
+              ? `${seasonLeader.displayName} (${formatMoney(seasonLeader.eligibleNetNgnMinor, 'NGN')})`
+              : standings.length >= 2
+                ? `Deadlocked Tie (${workspace.agreement.tieBreaker.replace(/_/g, ' ')})`
+                : seasonLeader?.displayName ?? 'Awaiting participants'}
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Reward: {workspace.agreement.winnerReward || 'Set reward in Rules & Settings.'}
+          </p>
+        </div>
+
+        <Button
+          variant="secondary"
+          onClick={() => void api.downloadExport('csv', workspace.competition.id)}
+        >
+          <Download className="h-4 w-4" />
+          Export Season CSV
+        </Button>
       </Card>
     </div>
   );

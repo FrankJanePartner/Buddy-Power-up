@@ -5,16 +5,14 @@ import express from 'express';
 import { createServer as createViteServer } from 'vite';
 import { createApiApp } from './src/server/app.ts';
 import { PersistentStore } from './src/server/store.ts';
-import { RealtimeHub } from './src/server/ws.ts';
 
 dotenv.config();
 
 async function startServer() {
   const store = new PersistentStore();
-  const hub = new RealtimeHub(store);
-  const app = createApiApp(store, hub);
+  await store.init();
+  const app = createApiApp(store);
   const server = http.createServer(app);
-  hub.attach(server);
 
   const isProd = process.env.NODE_ENV === 'production';
 
